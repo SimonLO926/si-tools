@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>si's tools</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f7;color:#172a3a;font:15px/1.6 system-ui,-apple-system,sans-serif}
+main{max-width:860px;margin:auto;padding:48px 20px 64px}
+header{margin-bottom:28px}
+.eyebrow{color:#146c63;font-weight:750;letter-spacing:.13em;font-size:12px}
+h1{margin:4px 0 8px;font-size:clamp(28px,5vw,42px);line-height:1.15}
+.lead{margin:0;color:#455a68}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px}
+.card{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #d9e3ea;border-radius:14px;padding:20px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
+.card:hover{border-color:#166a62;box-shadow:0 6px 20px rgba(20,108,99,.08)}
+.card h2{margin:0;font-size:20px;color:#172a3a}
+.card p{margin:0;color:#455a68;font-size:14px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.tag{font-size:12px;color:#146c63;background:#e6f4f1;border-radius:999px;padding:3px 10px;font-weight:600}
+.cta{margin-top:auto;padding-top:8px;color:#166a62;font-weight:700;font-size:14px}
+footer{margin-top:36px;font-size:13px;color:#5a6e7c}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow">本機處理 · 無需上傳</div>
+  <h1>si's tools</h1>
+  <p class="lead">輕量、離線、喺瀏覽器本機運行嘅日常小工具合集，資料唔會上傳到任何伺服器。</p>
+</header>
+
+<section class="grid" aria-label="工具列表">
+  <a class="card" href="tools/receipt-organizer/">
+    <h2>離線單據整理器</h2>
+    <p>本機匯入單據相片（支援 HEIC／HEIF、JPG、PNG、WebP）、核數及多幣種換算（MOP／CNY／HKD）、沿紙邊去背、離線 OCR 讀取金額，並預覽及匯出 A3／A4 排版 PDF。</p>
+    <div class="tags">
+      <span class="tag">本機處理</span>
+      <span class="tag">離線 OCR</span>
+      <span class="tag">去背</span>
+      <span class="tag">匯出 PDF</span>
+    </div>
+    <span class="cta">打開工具 →</span>
+  </a>
+</section>
+
+<footer>
+  <p>所有工具均喺你嘅瀏覽器本機記憶體內執行，關閉或重新整理頁面後資料會清空；使用後請記得及時下載結果。</p>
+</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:">
+<title>離線單據整理器 · si's tools</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<main>
+<nav class="topnav" aria-label="返回"><a href="../../">← 返回 si's tools</a></nav>
+<header><div><div class="eyebrow">本機處理 · 無需上傳</div><h1>離線單據整理器</h1><p>匯入、核數、沿紙邊去背，再匯出 PDF。</p></div><div class="actions"><button id="see" disabled>預覽 PDF</button><button id="save" class="primary" disabled>下載 PDF</button></div></header>
+<section class="panel" aria-label="報銷設定">
+<div class="controls">
+<label>開始月份<input id="start" type="month"></label><label>結束月份<input id="end" type="month"></label>
+<label>CNY 1 → MOP<input id="cny" inputmode="decimal" value="1.235"></label>
+<label>HKD 1 → MOP<input id="hkd" inputmode="decimal" value="1.0315"></label>
+<label>每頁版式<select id="layout"><option value="12">A3 · 12 張</option><option value="6">A4 · 6 張</option></select></label>
+</div>
+<label id="drop">拖放相片到呢度，或者按此選檔<input id="files" type="file" multiple accept="image/*,.heic,.heif"></label>
+<p class="note">支援 HEIC／HEIF、JPG、PNG、WebP。可批量辨字，再按建議逐張確認；如截圖已列 MOP 實付款，就唔使再換算。</p>
+<button id="scan" disabled>批量讀取金額</button>
+<p id="ocrStatus" class="note" role="status"></p>
+<div id="totals" aria-live="polite"></div><p id="status" role="status"></p>
+</section>
+<div id="cards"></div>
+<p class="note">相片只放喺目前頁面記憶體，關閉或重新載入頁面會清空；完成後記得下載 PDF。</p>
+<footer class="licenses">
+<details class="note">
+<summary>離線元件及授權</summary>
+<ul>
+<li>Tesseract.js（<code>vendor/tesseract.min.js</code>、<code>vendor/ocr-worker.js</code>）</li>
+<li>Tesseract.js-core（<code>vendor/ocr-worker.js</code>、<code>vendor/tesseract-core.wasm</code>）</li>
+<li>繁簡語言模型 tessdata_fast（<code>vendor/models/chi_tra.traineddata.gz</code>、<code>vendor/models/chi_sim.traineddata.gz</code>）</li>
+<li>heic-to 1.3.0 / libheif（<code>vendor/heic-to.js</code>）</li>
+</ul>
+<p>完整第三方許可聲明見 <a href="vendor/NOTICE.txt" target="_blank" rel="noopener">vendor/NOTICE.txt</a>。</p>
+</details>
+</footer>
+</main>
+<dialog id="crop"><h2>沿紙邊去背</h2><p class="note">順住紙邊點選 4–16 點（凸多邊形）。綠線內保留，線外變白；唔會改動原相。</p><div id="stage"><img id="source" alt="待去背的單據"><svg id="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div><p id="cropStatus" aria-live="polite"></p><div class="actions"><button id="undo">撤銷一點</button><button id="clear">重畫</button><button id="restore">恢復原相</button><button id="cancel">取消</button><button id="apply" class="primary">套用去背</button></div></dialog>
+<dialog id="preview"><h2>PDF 排版預覽</h2><p class="note">供核對頁別、單據順序、去背及金額；實際大小以下載嘅 PDF 為準。</p><div id="previewFrame"></div><button id="closePreview">關閉</button></dialog>
+<script src="vendor/tesseract.min.js"></script>
+<script src="vendor/heic-to.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
