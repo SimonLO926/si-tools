@@ -17,8 +17,15 @@
 <label>開始月份<input id="start" type="month"></label><label>結束月份<input id="end" type="month"></label>
 <label>CNY 1 → MOP<input id="cny" inputmode="decimal" value="1.235"></label>
 <label>HKD 1 → MOP<input id="hkd" inputmode="decimal" value="1.0315"></label>
+<div id="customRates" class="custom-rates" aria-label="自訂貨幣匯率"></div>
 <label>每頁版式<select id="layout"><option value="12">A3 · 12 張</option><option value="6">A4 · 6 張</option></select></label>
 </div>
+<form id="currencyForm" class="currency-form" aria-label="新增自訂貨幣">
+<label>自訂幣種代號<input id="newCurCode" maxlength="5" placeholder="例如 USD" autocomplete="off" spellcheck="false"></label>
+<label>1 單位 → MOP<input id="newCurRate" inputmode="decimal" placeholder="例如 8.05" autocomplete="off"></label>
+<button id="addCurrency" type="submit">新增貨幣</button>
+<span id="currencyMsg" class="note" role="status">可自訂貨幣，會記喺本機瀏覽器。</span>
+</form>
 <label id="drop">拖放相片到呢度，或者按此選檔<input id="files" type="file" multiple accept="image/*,.heic,.heif"></label>
 <p class="note">支援 HEIC／HEIF、JPG、PNG、WebP。可批量辨字，再按建議逐張確認；如截圖已列 MOP 實付款，就唔使再換算。</p>
 <button id="scan" disabled>批量讀取金額</button>
@@ -26,7 +33,7 @@
 <div id="totals" aria-live="polite"></div><p id="status" role="status"></p>
 </section>
 <div id="cards"></div>
-<p class="note">相片只放喺目前頁面記憶體，關閉或重新載入頁面會清空；完成後記得下載 PDF。</p>
+<p class="note">相片只放喺目前頁面記憶體，關閉或重新載入頁面會清空；自訂貨幣及匯率會記喺本機。完成後記得下載 PDF。</p>
 <footer class="licenses">
 <details class="note">
 <summary>離線元件及授權</summary>

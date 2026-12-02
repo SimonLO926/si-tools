@@ -1,12 +1,54 @@
 'use strict';
 const $ = x => document.getElementById(x);
+const CURRENCY_STORAGE_KEY='si-tools.receipt-organizer.currencies';
+const BUILTIN_CURRENCIES=['MOP','CNY','HKD'];
+const BUILTIN_SET=new Set(BUILTIN_CURRENCIES);
+const CUSTOM_CODE_RE=/^[A-Z][A-Z0-9]{1,4}$/;
 const receipts = [];
+let customCurrencies=[], storageAvailable=true;
 let importing=false, exporting=false, cropItem=null, points=[], dirty=false, scanning=false, ocrWorker=null;
 const now=new Date(), month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
 $('start').value=$('end').value=month;
 function status(s, error=false){$('status').textContent=s;$('status').className=error?'error':''}
+function setCurrencyMsg(s, error=false){const m=$('currencyMsg');if(!m)return;m.textContent=s;m.className=error?'note error':'note'}
+function allCurrencies(){return [...BUILTIN_CURRENCIES,...customCurrencies.map(c=>c.code)]}
+function loadCustomCurrencies(){
+  try{
+    const raw=window.localStorage.getItem(CURRENCY_STORAGE_KEY);
+    if(!raw)return [];
+    const parsed=JSON.parse(raw);
+    if(!Array.isArray(parsed))return [];
+    const seen=new Set(), list=[];
+    for(const item of parsed){
+      if(!item||typeof item!=='object')continue;
+      const code=String(item.code??'').trim().toUpperCase();
+      const rate=typeof item.rate==='string'?item.rate.trim():String(item.rate??'').trim();
+      if(!CUSTOM_CODE_RE.test(code)||BUILTIN_SET.has(code)||seen.has(code))continue;
+      seen.add(code);
+      list.push({code,rate});
+    }
+    return list;
+  }catch{
+    storageAvailable=false;
+    return [];
+  }
+}
+function saveCustomCurrencies(){
+  try{
+    window.localStorage.setItem(CURRENCY_STORAGE_KEY,JSON.stringify(customCurrencies.map(({code,rate})=>({code,rate}))));
+  }catch{
+    storageAvailable=false;
+  }
+}
+function getRate(code){
+  if(code==='MOP')return 1000000n;
+  if(code==='CNY')return integer($('cny').value,6);
+  if(code==='HKD')return integer($('hkd').value,6);
+  const item=customCurrencies.find(c=>c.code===code);
+  return item?integer(item.rate,6):null;
+}
 function integer(s, places){
-  const raw=s.trim();
+  const raw=String(s??'').trim();
   if(raw.includes(',')&&!/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw))return null;
   const clean=raw.replaceAll(',',''), re=new RegExp('^([0-9]{1,10})(?:\\.([0-9]{1,'+places+'}))?$');
   const m=clean.match(re); if(!m)return null;
@@ -14,16 +56,25 @@ function integer(s, places){
 }
 function fmt(v){const s=v.toString().padStart(3,'0');return s.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+s.slice(-2)}
 function getTotals(){
-  const a={MOP:0n,HKD:0n,CNY:0n};let missing=0, rateError=false;
+  const a={MOP:0n,HKD:0n,CNY:0n};
+  for(const c of customCurrencies)a[c.code]=0n;
+  let missing=0, rateError=false;
   for(const r of receipts){const cents=integer(r.amount,2);if(cents===null||!Object.hasOwn(a,r.currency))missing++;else a[r.currency]+=cents;}
-  const c=integer($('cny').value,6),h=integer($('hkd').value,6);
-  if((a.CNY&&(c===null||c===0n))||(a.HKD&&(h===null||h===0n)))rateError=true;
-  return {a,missing,rateError,total:a.MOP+(a.CNY*(c??0n)+a.HKD*(h??0n)+500000n)/1000000n};
+  let foreign=0n;
+  for(const code of Object.keys(a)){
+    if(code==='MOP')continue;
+    const rate=getRate(code);
+    if(a[code]&&(rate===null||rate===0n))rateError=true;
+    foreign+=a[code]*(rate??0n);
+  }
+  return {a,missing,rateError,total:a.MOP+(foreign+500000n)/1000000n};
 }
 function refresh(){
   const {a,missing,rateError,total}=getTotals(), invalidPeriod=!period();
-  $('totals').replaceChildren(...[...Object.entries(a),['總 MOP',total]].map(([k,v],i)=>{
-    const box=el('div','total');box.append(el('small','',k),el('strong','',i===3&&(missing||rateError)?'—':fmt(v)));return box;
+  const entries=[...Object.entries(a),['總 MOP',total]];
+  $('totals').replaceChildren(...entries.map(([k,v],i)=>{
+    const isTotal=i===entries.length-1;
+    const box=el('div','total');box.append(el('small','',k),el('strong','',isTotal&&(missing||rateError)?'—':fmt(v)));return box;
   }));
   const disabled=!receipts.length||!!missing||rateError||invalidPeriod||importing||exporting;
   $('save').disabled=$('see').disabled=disabled;
@@ -41,14 +92,66 @@ function tellState(){
   else status(receipts.length?`${receipts.length} 張單據，可以匯出。`:'');
 }
 function el(tag,cl='',content=''){const e=document.createElement(tag);e.className=cl;e.textContent=content;return e}
-function button(text,fn,cl=''){const e=el('button',cl,text);e.onclick=fn;return e}
+function button(text,fn,cl=''){const e=el('button',cl,text);e.type='button';e.onclick=fn;return e}
+function renderCustomRates(){
+  const host=$('customRates');if(!host)return;
+  host.replaceChildren(...customCurrencies.map(c=>{
+    const wrap=el('div','custom-rate-field');
+    const id='rate-'+c.code;
+    const lbl=el('label','',`${c.code} 1 → MOP`);lbl.htmlFor=id;
+    const row=el('div','custom-rate-row');
+    const inp=el('input');inp.id=id;inp.inputMode='decimal';inp.value=c.rate;
+    inp.dataset.currency=c.code;
+    inp.oninput=()=>{c.rate=inp.value;saveCustomCurrencies();dirty=true;refresh();tellState()};
+    const del=button('×',()=>removeCustomCurrency(c.code),'danger custom-rate-del');
+    del.title=`刪除 ${c.code}`;del.setAttribute('aria-label',`刪除自訂貨幣 ${c.code}`);
+    row.append(inp,del);wrap.append(lbl,row);return wrap;
+  }));
+}
+function addCustomCurrency(rawCode, rawRate){
+  const code=String(rawCode??'').trim().toUpperCase();
+  const rateStr=String(rawRate??'').trim();
+  if(!CUSTOM_CODE_RE.test(code)){
+    setCurrencyMsg('代號須為 2–5 位大寫英數（以英文字母開頭，例如 USD、JPY）。',true);return false;
+  }
+  if(BUILTIN_SET.has(code)){
+    setCurrencyMsg(`${code} 為內置幣種，無需重複新增。`,true);return false;
+  }
+  if(customCurrencies.some(c=>c.code===code)){
+    setCurrencyMsg(`自訂貨幣 ${code} 已存在。`,true);return false;
+  }
+  const parsed=integer(rateStr,6);
+  if(parsed===null||parsed===0n){
+    setCurrencyMsg('請輸入有效匯率（大於 0，最多 6 位小數）。',true);return false;
+  }
+  customCurrencies.push({code,rate:rateStr});
+  saveCustomCurrencies();
+  renderCustomRates();
+  drawCards();
+  tellState();
+  setCurrencyMsg(storageAvailable?`已新增 ${code}（已記喺本機）。`:`已新增 ${code}（本機儲存不可用，僅暫存於目前頁面）。`);
+  return true;
+}
+function removeCustomCurrency(code){
+  if(BUILTIN_SET.has(code))return;
+  const inUse=receipts.filter(r=>r.currency===code).length;
+  if(inUse){
+    setCurrencyMsg(`仲有 ${inUse} 張單據使用 ${code}，請先更改該單據幣種再刪除。`,true);return;
+  }
+  customCurrencies=customCurrencies.filter(c=>c.code!==code);
+  saveCustomCurrencies();
+  renderCustomRates();
+  drawCards();
+  tellState();
+  setCurrencyMsg(`已刪除自訂貨幣 ${code}。`);
+}
 function drawCards(){
   $('cards').replaceChildren(...receipts.map((r,index)=>{
     const card=el('article'), name=el('div','name',`${String(index+1).padStart(2,'0')} · ${r.name}`);name.title=r.name;
     const img=el('img','thumb');img.src=r.thumb||r.url;img.alt=r.name;
     const fields=el('div','fields'), m=el('label','','金額'), n=el('label','','幣種'), amount=el('input'), cur=el('select');
     amount.inputMode='decimal';amount.placeholder='例如 118.30';amount.value=r.amount;
-    for(const k of ['','MOP','CNY','HKD']){const o=el('option','',k||'待選');o.value=k;cur.append(o)}cur.value=r.currency;
+    for(const k of ['', ...allCurrencies()]){const o=el('option','',k||'待選');o.value=k;cur.append(o)}cur.value=r.currency;
     amount.oninput=()=>{r.amount=amount.value;dirty=true;refresh();tellState()};cur.onchange=()=>{r.currency=cur.value;dirty=true;refresh();tellState()};
     m.append(amount);n.append(cur);fields.append(m,n);
     const a=el('div','actions');
@@ -84,18 +187,39 @@ function extractAmounts(text){
   ];
   const lines=text.normalize('NFKC').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const found=[];
+  const customCodes=[...customCurrencies.map(c=>c.code)].sort((a,b)=>b.length-a.length);
+  const customMatchers=customCodes.map(code=>[code,new RegExp('(?<![A-Za-z0-9])'+code+'(?![A-Za-z0-9])','i')]);
+  const customPrefixParts=customCodes.map(c=>/\d$/.test(c)?c+'(?:\\s*\\$|(?=[\\s:：]))':c+'(?:\\s*\\$)?(?![A-Za-z])');
+  const customPrefix=customCodes.length?'|(?<![A-Za-z0-9])(?:'+customPrefixParts.join('|')+')':'';
+  const customSuffix=customCodes.length?'|(?<![A-Za-z])(?:'+customCodes.join('|')+')(?![A-Za-z0-9])':'';
+  const customTag=customCodes.length?'|(?<![A-Za-z0-9])(?:'+customCodes.join('|')+')(?![A-Za-z0-9])':'';
+  const amountRe=new RegExp(
+    '(MOP(?:\\s*\\$)?|HKD|HK\\s*\\$|CNY|RMB|[¥￥$]|人民[幣币]|澳[門门][幣币元]|港[幣币元]'+customPrefix+')?\\s*'+
+    '(\\d{1,3}(?:,\\d{3})+(?:[.]\\d{1,2})?|\\d{1,10}(?:[.]\\d{1,2})?)(?![\\d./%-])\\s*'+
+    '(MOP|HKD|CNY|RMB|人民[幣币]|澳[門门][幣币元]|港[幣币元]'+customSuffix+')?','gi'
+  );
+  const splitFixRe=new RegExp('((?:MOP|HKD|CNY|RMB|[¥￥$]'+customTag+')\\s*[:：]?\\s*[0-9]+)\\s+(?=[0-9]+\\.[0-9]{1,2}(?:\\s|$))','gi');
+  const nextLineRe=new RegExp('^\\s*(?:[¥￥$]\\s*|(?:MOP|HKD|CNY|RMB'+customTag+')\\s*)?\\d[\\d,.]*\\s*(?:MOP|HKD|CNY|RMB'+customTag+')?\\s*$','i');
   const mop=/MOP|澳[門门][幣币元]|葡[幣币]/i,hkd=/HKD|HK\s*\$|港[幣币元]/i,cny=/CNY|RMB|人民[幣币]|[¥￥]/i;
+  const cnyExplicit=/CNY|RMB|人民[幣币]/i;
+  const docHasBuiltin=mop.test(text)||hkd.test(text)||cnyExplicit.test(text)||(/[¥￥]/.test(text)&&/[实发拼货宝邮]|人民[幣币]/.test(text));
+  const docCustomHits=docHasBuiltin?[]:customMatchers.filter(([,re])=>re.test(text)).map(([code])=>code);
+  const docFallbackCustom=docCustomHits.length===1?docCustomHits[0]:'';
   function currency(s){
-    if(/[¥￥]/.test(s)&&!/CNY|RMB|人民[幣币]/i.test(s)&&!/[实发拼货宝邮]|人民[幣币]/.test(text))return '';
-    const match=[['MOP',mop],['HKD',hkd],['CNY',cny]].filter(([,re])=>re.test(s));
-    return match.length===1?match[0][0]:'';
+    const customHit=customMatchers.filter(([,re])=>re.test(s));
+    const useCny=/[¥￥]/.test(s)&&!cnyExplicit.test(s)&&!/[实发拼货宝邮]|人民[幣币]/.test(text)?null:cny;
+    const match=[['MOP',mop],['HKD',hkd],...(useCny?[['CNY',useCny]]:[]),...customMatchers].filter(([,re])=>re.test(s));
+    if(match.length===1)return match[0][0];
+    if(customHit.length===1&&!mop.test(s)&&!hkd.test(s)&&!cnyExplicit.test(s))return customHit[0][0];
+    return '';
   }
   function collect(part, raw, score, type, contextual=false){
-    for(const m of part.matchAll(/(MOP(?:\s*\$)?|HKD|HK\s*\$|CNY|RMB|[¥￥$]|人民[幣币]|澳[門门][幣币元]|港[幣币元])?\s*(\d{1,3}(?:,\d{3})+(?:[.]\d{1,2})?|\d{1,10}(?:[.]\d{1,2})?)(?![\d./%-])\s*(MOP|HKD|CNY|RMB|人民[幣币]|澳[門门][幣币元]|港[幣币元])?/gi)){
+    for(const m of part.matchAll(amountRe)){
       const mstart=m.index, lead=part.slice(0,mstart), amount=integer(m[2],2);
       if(amount===null||amount===0n||amount>99999999n||/\d[\d.,:/-]*$/.test(lead))continue;
       if(!m[1]&&!m[3]&&(!contextual||/退款|優惠|优惠|折扣|運費|运费|數量|数量/.test(lead)))continue;
-      const cur=currency((m[1]||'')+' '+(m[3]||''));
+      let cur=currency((m[1]||'')+' '+(m[3]||''));
+      if(!cur&&docFallbackCustom)cur=docFallbackCustom;
       found.push({amount:fmt(amount).replaceAll(',',''),currency:cur,score:score+(cur?15:0)+(m[2].includes('.')?3:0),type,raw});
       if(contextual)break;
     }
@@ -109,11 +233,10 @@ function extractAmounts(text){
       const m=re.exec(compact);
       if(!m)continue;
       labeled=true;
-      const after=compact.slice(m.index+m[0].length)
-        .replace(/((?:MOP|HKD|CNY|RMB|[¥￥$])\s*[:：]?\s*[0-9]+)\s+(?=[0-9]+\.[0-9]{1,2}(?:\s|$))/gi,'$1');
+      const after=compact.slice(m.index+m[0].length).replace(splitFixRe,'$1');
       const before=found.length;
       collect(after,line,score,type,true);
-      if(found.length===before&&/^\s*[:：]?\s*$/.test(after)&&/^\s*(?:[¥￥$]\s*|(?:MOP|HKD|CNY|RMB)\s*)?\d[\d,.]*\s*(?:MOP|HKD|CNY|RMB)?\s*$/i.test(lines[i+1]||'')){
+      if(found.length===before&&/^\s*[:：]?\s*$/.test(after)&&nextLineRe.test(lines[i+1]||'')){
         collect(lines[i+1],line+' / '+lines[i+1],score-6,type,true);
       }
       break;
@@ -270,15 +393,24 @@ async function makePDF(list, range, totals, small){
   pdf.obj(root,`<< /Type /Catalog /Pages ${tree} 0 R >>`);
   for(const [id,font] of [[regular,'Helvetica'],[bold,'Helvetica-Bold']])pdf.obj(id,`<< /Type /Font /Subtype /Type1 /BaseFont /${font} >>`);
   const [w,h,cols,rows]=small?[595.276,841.89,3,2]:[841.89,1190.55,4,3], cap=cols*rows;
-  const margin=28,gap=10,cw=(w-2*margin-(cols-1)*gap)/cols,top=h-129,ch=(top-margin-(rows-1)*gap)/rows;
+  const vals=[...Object.entries(totals.a),['TOTAL MOP',totals.total]];
+  const margin=28,gap=10,maxPerRow=small?5:6;
+  const boxRows=Math.ceil(vals.length/maxPerRow), perRow=Math.ceil(vals.length/boxRows);
+  const boxH=boxRows===1?48:38, rowGap=6;
+  const headerBottom=h-67-boxRows*boxH-(boxRows-1)*rowGap;
+  const top=headerBottom-14, cw=(w-2*margin-(cols-1)*gap)/cols, ch=(top-margin-(rows-1)*gap)/rows;
+  const enc=new TextEncoder();
   for(let start=0;start<list.length;start+=cap){
     const pg=pdf.id(), content=pdf.id();pages.push(pg);let res='', s='0.09 0.16 0.23 rg\n';
     s+=pdfText(range.join(' to ')+'  |  Receipts',margin,h-46,small?18:24,true);
     s+=pdfText(`${pages.length}/${Math.ceil(list.length/cap)}`,w-margin-30,h-46,10);
-    const tw=(w-2*margin-3*gap)/4, vals=[...Object.entries(totals.a),['TOTAL MOP',totals.total]];
-    for(const [i,[k,v]] of vals.entries()){const x=margin+i*(tw+gap);
-      s+=`${i===3?'0.86 0.94 0.92':'0.94 0.96 0.97'} rg ${num(x)} ${num(h-115)} ${num(tw)} 48 re f\n0.09 0.16 0.23 rg\n`;
-      s+=pdfText(k,x+10,h-84,9,true)+pdfText(fmt(v),x+10,h-104,fmt(v).length>13?10:15,true);
+    for(const [i,[k,v]] of vals.entries()){
+      const row=Math.floor(i/perRow), col=i%perRow, colsInRow=Math.min(perRow,vals.length-row*perRow);
+      const tw=(w-2*margin-(colsInRow-1)*gap)/colsInRow, x=margin+col*(tw+gap);
+      const by=h-67-(row+1)*boxH-row*rowGap, isTotal=i===vals.length-1, fv=fmt(v);
+      const fs=fv.length>13||tw<105?10:(boxH<44?12:15);
+      s+=`${isTotal?'0.86 0.94 0.92':'0.94 0.96 0.97'} rg ${num(x)} ${num(by)} ${num(tw)} ${boxH} re f\n0.09 0.16 0.23 rg\n`;
+      s+=pdfText(k,x+10,by+boxH-17,9,true)+pdfText(fv,x+10,by+11,fs,true);
     }
     for(const [i,r] of list.slice(start,start+cap).entries()){
       const c=raster(r,2200), data=await jpeg(c), id=pdf.id(), key='I'+i;
@@ -288,7 +420,8 @@ async function makePDF(list, range, totals, small){
       s+=`0.84 0.88 0.90 RG .55 w ${[x,y,cw,ch].map(num).join(' ')} re S\nq ${[dw,0,0,dh,x+(cw-dw)/2,y+27+(ch-36-dh)/2].map(num).join(' ')} cm /${key} Do Q\n`;
       s+=pdfText(String(start+i+1).padStart(2,'0'),x+9,y+11,8)+pdfText(r.currency+' '+fmt(integer(r.amount,2)),x+36,y+10,11,true);
     }
-    pdf.obj(content,`<< /Length ${s.length} >>`,s);
+    const sBytes=enc.encode(s);
+    pdf.obj(content,`<< /Length ${sBytes.byteLength} >>`,sBytes);
     pdf.obj(pg,`<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${w} ${h}] /Contents ${content} 0 R /Resources << /Font << /F ${regular} 0 R /B ${bold} 0 R >> /XObject << ${res} >> >> >>`);
   }
   pdf.obj(tree,`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map(id=>id+' 0 R').join(' ')}] >>`);
@@ -325,4 +458,13 @@ async function output(){
 $('save').onclick=output;$('see').onclick=showPreview;
 $('closePreview').onclick=()=>$('preview').close();
 $('preview').onclose=()=>$('previewFrame').replaceChildren();
+$('currencyForm').onsubmit=e=>{
+  e.preventDefault();
+  if(addCustomCurrency($('newCurCode').value,$('newCurRate').value)){
+    $('newCurCode').value='';$('newCurRate').value='';$('newCurCode').focus();
+  }
+};
+customCurrencies=loadCustomCurrencies();
+if(!storageAvailable)setCurrencyMsg('本機儲存不可用，自訂貨幣僅暫存於目前頁面。');
+renderCustomRates();
 refresh();

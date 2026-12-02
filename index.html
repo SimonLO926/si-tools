@@ -5,50 +5,523 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>si's tools</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Crect x='5' y='6' width='22' height='18' rx='4' fill='%23c8cac4'/%3E%3Crect x='8' y='9' width='16' height='12' rx='2' fill='%230e1417'/%3E%3Ccircle cx='23' cy='21.5' r='1.1' fill='%235ce0b8'/%3E%3C/svg%3E">
 <style>
+:root{
+  --bg:#0a0a0b;
+  --ink:#efeee9;
+  --muted:#9b9ca2;
+  --dim:#67686f;
+  --accent:#5ce0b8;
+  --accent-soft:rgba(92,224,184,.14);
+  --chassis-hi:#dfe0db;
+  --chassis-mid:#c5c7c1;
+  --chassis-lo:#9fa29b;
+  --chassis-edge:#767972;
+  --bezel:#141619;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang TC","Noto Sans TC",sans-serif;
+}
 *{box-sizing:border-box}
-body{margin:0;background:#f2f5f7;color:#172a3a;font:15px/1.6 system-ui,-apple-system,sans-serif}
-main{max-width:860px;margin:auto;padding:48px 20px 64px}
-header{margin-bottom:28px}
-.eyebrow{color:#146c63;font-weight:750;letter-spacing:.13em;font-size:12px}
-h1{margin:4px 0 8px;font-size:clamp(28px,5vw,42px);line-height:1.15}
-.lead{margin:0;color:#455a68}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px}
-.card{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #d9e3ea;border-radius:14px;padding:20px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
-.card:hover{border-color:#166a62;box-shadow:0 6px 20px rgba(20,108,99,.08)}
-.card h2{margin:0;font-size:20px;color:#172a3a}
-.card p{margin:0;color:#455a68;font-size:14px}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
-.tag{font-size:12px;color:#146c63;background:#e6f4f1;border-radius:999px;padding:3px 10px;font-weight:600}
-.cta{margin-top:auto;padding-top:8px;color:#166a62;font-weight:700;font-size:14px}
-footer{margin-top:36px;font-size:13px;color:#5a6e7c}
+html,body{min-height:100%}
+body{
+  margin:0;
+  background:
+    radial-gradient(ellipse 72% 48% at 50% -6%,rgba(36,44,48,.52) 0%,rgba(10,10,11,0) 68%),
+    radial-gradient(ellipse 55% 40% at 85% 95%,rgba(22,34,32,.26) 0%,rgba(10,10,11,0) 70%),
+    var(--bg);
+  color:var(--ink);
+  font:15px/1.65 var(--sans);
+  -webkit-font-smoothing:antialiased;
+}
+main{
+  max-width:1040px;
+  margin:0 auto;
+  padding:clamp(40px,7vw,76px) clamp(20px,4vw,40px) 68px;
+}
+
+/* Header + Kinetic Typography */
+header{
+  margin-bottom:clamp(36px,6vw,56px);
+  border-bottom:1px solid rgba(255,255,255,.08);
+  padding-bottom:28px;
+}
+.meta-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  margin-bottom:16px;
+}
+.eyebrow{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  font:600 11px/1 var(--mono);
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.pulse-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:var(--accent);
+  box-shadow:0 0 10px rgba(92,224,184,.75);
+  flex:none;
+}
+.ticker{
+  display:inline-flex;
+  align-items:flex-start;
+  height:22px;
+  padding:0 10px;
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:999px;
+  background:rgba(255,255,255,.03);
+  overflow:hidden;
+  color:var(--ink);
+  font:500 11px/20px var(--mono);
+  letter-spacing:.12em;
+}
+.ticker-track{
+  display:flex;
+  flex-direction:column;
+  animation:slot-cycle 9s cubic-bezier(.72,0,.28,1) infinite;
+}
+.ticker-track span{
+  display:block;
+  flex:none;
+  height:20px;
+  line-height:20px;
+  white-space:nowrap;
+}
+.ticker-static{display:none}
+.index-code{
+  font:500 11px/1 var(--mono);
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  color:var(--dim);
+}
+
+h1{
+  margin:0 0 14px;
+  font-size:clamp(42px,8vw,74px);
+  line-height:1.02;
+  letter-spacing:-.04em;
+  font-weight:750;
+  color:var(--ink);
+}
+.kinetic{
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+}
+.kinetic .ch{
+  display:inline-block;
+  transform-origin:50% 88%;
+  animation:ch-enter .85s cubic-bezier(.2,1.35,.32,1) both;
+  animation-delay:calc(var(--i) * 42ms);
+  transition:transform .28s cubic-bezier(.22,1.4,.36,1),color .25s ease;
+}
+.kinetic .ch-sp{width:.26em}
+.kinetic:hover .ch{
+  animation:ch-squeeze .56s cubic-bezier(.22,1.4,.36,1);
+  animation-delay:calc(var(--i) * 28ms);
+}
+.lead{
+  margin:0;
+  max-width:56ch;
+  color:var(--muted);
+  font-size:15px;
+}
+
+/* Tool Monitor Grid */
+.grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));
+  gap:40px 30px;
+  align-items:start;
+}
+.grid:has(> .unit:only-child){
+  grid-template-columns:minmax(min(100%,460px),540px);
+}
+.unit{
+  display:flex;
+  flex-direction:column;
+  gap:20px;
+  text-decoration:none;
+  color:inherit;
+  border-radius:26px;
+  transition:transform .34s cubic-bezier(.2,.8,.2,1),opacity .28s ease,filter .28s ease;
+  will-change:transform;
+}
+.grid:has(.unit:hover) .unit:not(:hover),
+.grid:has(.unit:focus-within) .unit:not(:focus-within){
+  opacity:.42;
+  filter:saturate(.75);
+}
+.unit:hover,
+.unit:focus-visible{
+  transform:translateY(-6px) scale(1.012);
+}
+.unit:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:8px;
+}
+
+/* Original Light-Grey CRT Chassis */
+.crt-chassis{
+  position:relative;
+  padding:15px 15px 18px;
+  border-radius:24px;
+  background:linear-gradient(162deg,var(--chassis-hi) 0%,var(--chassis-mid) 52%,var(--chassis-lo) 100%);
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,.78),
+    inset 0 -3px 6px rgba(0,0,0,.32),
+    inset 2px 0 3px rgba(255,255,255,.32),
+    0 5px 0 var(--chassis-edge),
+    0 24px 48px rgba(0,0,0,.74),
+    0 0 0 1px rgba(255,255,255,.1);
+  transition:box-shadow .34s ease;
+}
+.unit:hover .crt-chassis,
+.unit:focus-visible .crt-chassis{
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,.86),
+    inset 0 -3px 6px rgba(0,0,0,.3),
+    inset 2px 0 3px rgba(255,255,255,.38),
+    0 6px 0 var(--chassis-edge),
+    0 32px 62px rgba(0,0,0,.85),
+    0 0 38px rgba(92,224,184,.12);
+}
+.crt-top{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:0 6px 10px;
+  color:#4f524c;
+  font:700 10px/1 var(--mono);
+  letter-spacing:.16em;
+  text-transform:uppercase;
+}
+.crt-vents{
+  display:flex;
+  gap:4px;
+}
+.crt-vents i{
+  display:block;
+  width:14px;
+  height:2.5px;
+  border-radius:2px;
+  background:rgba(36,38,34,.34);
+  box-shadow:0 1px 0 rgba(255,255,255,.45);
+}
+.crt-bezel{
+  padding:11px;
+  border-radius:16px;
+  background:linear-gradient(180deg,#1a1d20 0%,#0f1113 100%);
+  box-shadow:
+    inset 0 3px 8px rgba(0,0,0,.86),
+    inset 0 -1px 1px rgba(255,255,255,.08),
+    0 1px 0 rgba(255,255,255,.55);
+}
+.crt-screen{
+  position:relative;
+  aspect-ratio:16/10;
+  border-radius:11px;
+  overflow:hidden;
+  background:radial-gradient(ellipse 85% 75% at 50% 44%,#182629 0%,#0d1316 68%,#080a0c 100%);
+  box-shadow:inset 0 0 26px rgba(0,0,0,.82);
+}
+.crt-screen::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:repeating-linear-gradient(
+    to bottom,
+    rgba(255,255,255,.028) 0 1px,
+    rgba(0,0,0,.18) 1px 3px
+  );
+  pointer-events:none;
+  z-index:2;
+}
+.crt-screen::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:
+    radial-gradient(circle at 22% 16%,rgba(255,255,255,.11) 0%,rgba(255,255,255,0) 44%),
+    radial-gradient(ellipse 90% 80% at 50% 50%,transparent 58%,rgba(0,0,0,.55) 100%);
+  pointer-events:none;
+  z-index:3;
+}
+.crt-art{
+  display:block;
+  width:100%;
+  height:100%;
+}
+.scan-beam{
+  animation:scan-sweep 4.4s ease-in-out infinite;
+}
+.crt-chin{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:12px 6px 0;
+  color:#4d504a;
+  font:700 10px/1 var(--mono);
+  letter-spacing:.15em;
+  text-transform:uppercase;
+}
+.crt-controls{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.crt-knob{
+  width:12px;
+  height:12px;
+  border-radius:50%;
+  background:linear-gradient(145deg,#b5b7b1,#8a8d86);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.55),0 1px 2px rgba(0,0,0,.4);
+}
+.crt-led{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:var(--accent);
+  box-shadow:0 0 8px rgba(92,224,184,.9),inset 0 1px 1px rgba(255,255,255,.7);
+}
+
+/* Gallery Placard / Tool Info */
+.placard{
+  padding:0 4px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.placard-top{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+}
+.unit h2{
+  margin:0;
+  font-size:22px;
+  line-height:1.25;
+  letter-spacing:-.01em;
+  color:var(--ink);
+}
+.unit-no{
+  font:600 11px/1 var(--mono);
+  letter-spacing:.16em;
+  color:var(--dim);
+  flex:none;
+}
+.placard p{
+  margin:0;
+  color:var(--muted);
+  font-size:14px;
+}
+.tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px;
+  margin-top:2px;
+}
+.tag{
+  font:500 11px/1 var(--mono);
+  letter-spacing:.08em;
+  color:#cfd3d0;
+  background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:999px;
+  padding:5px 10px;
+}
+.cta{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  margin-top:4px;
+  color:var(--accent);
+  font:600 13px/1 var(--mono);
+  letter-spacing:.1em;
+}
+.cta .arrow{
+  display:inline-block;
+  transition:transform .24s ease;
+}
+.unit:hover .cta .arrow,
+.unit:focus-visible .cta .arrow{
+  transform:translateX(5px);
+}
+
+footer{
+  margin-top:clamp(44px,7vw,72px);
+  padding-top:22px;
+  border-top:1px solid rgba(255,255,255,.08);
+  font-size:13px;
+  color:var(--dim);
+}
+footer p{margin:0;max-width:66ch}
+
+@keyframes ch-enter{
+  0%{opacity:0;transform:translateY(22px) scaleY(1.24) scaleX(.86)}
+  62%{opacity:1;transform:translateY(-3px) scaleY(.94) scaleX(1.05)}
+  100%{opacity:1;transform:translateY(0) scaleY(1) scaleX(1)}
+}
+@keyframes ch-squeeze{
+  0%{transform:translateY(0) scaleY(1) scaleX(1)}
+  35%{transform:translateY(-5px) scaleY(1.14) scaleX(.9)}
+  70%{transform:translateY(1px) scaleY(.93) scaleX(1.06)}
+  100%{transform:translateY(0) scaleY(1) scaleX(1)}
+}
+@keyframes slot-cycle{
+  0%,26%{transform:translateY(0)}
+  33%,59%{transform:translateY(-20px)}
+  66%,92%{transform:translateY(-40px)}
+  100%{transform:translateY(-60px)}
+}
+@keyframes scan-sweep{
+  0%,100%{transform:translateY(0);opacity:.4}
+  50%{transform:translateY(62px);opacity:.95}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .kinetic .ch,
+  .kinetic:hover .ch,
+  .ticker-track,
+  .scan-beam{
+    animation:none !important;
+    transition:none !important;
+  }
+  .ticker-track{display:none}
+  .ticker-static{display:inline}
+  .unit,
+  .crt-chassis,
+  .cta .arrow{
+    transition:none !important;
+  }
+  .unit:hover,
+  .unit:focus-visible{
+    transform:none;
+  }
+}
 </style>
 </head>
 <body>
 <main>
 <header>
-  <div class="eyebrow">本機處理 · 無需上傳</div>
-  <h1>si's tools</h1>
-  <p class="lead">輕量、離線、喺瀏覽器本機運行嘅日常小工具合集，資料唔會上傳到任何伺服器。</p>
+  <div class="meta-bar">
+    <div class="eyebrow">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <span>LOCAL BROWSER TOOLS</span>
+      <span class="ticker" aria-label="本機處理、無需上傳、離線工具">
+        <span class="ticker-track" aria-hidden="true">
+          <span>本機處理</span>
+          <span>無需上傳</span>
+          <span>離線工具</span>
+          <span>本機處理</span>
+        </span>
+        <span class="ticker-static">本機處理 · 無需上傳</span>
+      </span>
+    </div>
+    <span class="index-code">DIR // 01 UNIT ONLINE</span>
+  </div>
+  <h1 aria-label="si's tools">
+    <span class="kinetic" aria-hidden="true">
+      <span class="ch" style="--i:0">s</span><span class="ch" style="--i:1">i</span><span class="ch" style="--i:2">'</span><span class="ch" style="--i:3">s</span><span class="ch ch-sp" style="--i:4">&nbsp;</span><span class="ch" style="--i:5">t</span><span class="ch" style="--i:6">o</span><span class="ch" style="--i:7">o</span><span class="ch" style="--i:8">l</span><span class="ch" style="--i:9">s</span>
+    </span>
+  </h1>
+  <p class="lead">本機處理、無需上傳。輕量而離線嘅日常瀏覽器工具合集，直接點入即用，檔案唔會離開你嘅裝置。</p>
 </header>
 
 <section class="grid" aria-label="工具列表">
-  <a class="card" href="tools/receipt-organizer/">
-    <h2>離線單據整理器</h2>
-    <p>本機匯入單據相片（支援 HEIC／HEIF、JPG、PNG、WebP）、核數及多幣種換算（MOP／CNY／HKD）、沿紙邊去背、離線 OCR 讀取金額，並預覽及匯出 A3／A4 排版 PDF。</p>
-    <div class="tags">
-      <span class="tag">本機處理</span>
-      <span class="tag">離線 OCR</span>
-      <span class="tag">去背</span>
-      <span class="tag">匯出 PDF</span>
+  <a class="unit" href="tools/receipt-organizer/">
+    <div class="crt-chassis" aria-hidden="true">
+      <div class="crt-top">
+        <span>CH-01 // RECEIPT</span>
+        <span class="crt-vents"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="crt-bezel">
+        <div class="crt-screen">
+          <svg class="crt-art" viewBox="0 0 320 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#5ce0b8" stop-opacity="0"/>
+                <stop offset="50%" stop-color="#5ce0b8" stop-opacity=".45"/>
+                <stop offset="100%" stop-color="#5ce0b8" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <!-- Subtle CRT telemetry grid -->
+            <g stroke="#5ce0b8" stroke-opacity=".1" stroke-width="1">
+              <path d="M24 28H296M24 172H296M180 28V172"/>
+            </g>
+            <!-- Original receipt slip + polygon crop wireframe -->
+            <g transform="translate(38 30)">
+              <path d="M12 10H108V128L100 123L92 128L84 123L76 128L68 123L60 128L52 123L44 128L36 123L28 128L20 123L12 128Z" fill="#122124" stroke="#d9ebe5" stroke-opacity=".8" stroke-width="1.4"/>
+              <path d="M26 30H78M26 44H94M26 56H86M26 68H70M26 92H94" stroke="#b5d0c8" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+              <path d="M26 108H58M70 108H94" stroke="#5ce0b8" stroke-width="2.4" stroke-linecap="round"/>
+              <!-- Polygon crop handles -->
+              <polygon points="7,6 113,12 110,132 10,126" stroke="#5ce0b8" stroke-width="1.2" stroke-dasharray="4 3" fill="#5ce0b8" fill-opacity=".06"/>
+              <circle cx="7" cy="6" r="3" fill="#5ce0b8"/>
+              <circle cx="113" cy="12" r="3" fill="#5ce0b8"/>
+              <circle cx="110" cy="132" r="3" fill="#5ce0b8"/>
+              <circle cx="10" cy="126" r="3" fill="#5ce0b8"/>
+              <!-- OCR sweep bar -->
+              <rect class="scan-beam" x="12" y="24" width="96" height="14" fill="url(#beam)"/>
+            </g>
+            <!-- Right pane: multi-currency + PDF grid schematic -->
+            <g transform="translate(194 36)" font-family="ui-monospace,Menlo,Consolas,monospace">
+              <text x="0" y="10" fill="#5ce0b8" font-size="8.5" letter-spacing="1.6">OFFLINE OCR</text>
+              <rect x="0" y="20" width="92" height="22" rx="4" fill="#122124" stroke="#5ce0b8" stroke-opacity=".35"/>
+              <text x="8" y="34" fill="#efeee9" font-size="9" letter-spacing=".8">MOP · +CUSTOM</text>
+              <text x="0" y="60" fill="#8ea39d" font-size="8" letter-spacing="1.2">A3 / A4 GRID</text>
+              <!-- Mini PDF grid cells -->
+              <g stroke="#d9ebe5" stroke-opacity=".48" stroke-width="1" fill="#101b1e">
+                <rect x="0" y="68" width="26" height="26" rx="2"/>
+                <rect x="33" y="68" width="26" height="26" rx="2"/>
+                <rect x="66" y="68" width="26" height="26" rx="2"/>
+                <rect x="0" y="100" width="26" height="26" rx="2"/>
+                <rect x="33" y="100" width="26" height="26" rx="2"/>
+                <rect x="66" y="100" width="26" height="26" rx="2" stroke="#5ce0b8" stroke-opacity=".8"/>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="crt-chin">
+        <span>SI-CRT // 01</span>
+        <span class="crt-controls">
+          <span class="crt-knob"></span>
+          <span class="crt-knob"></span>
+          <span class="crt-led"></span>
+        </span>
+      </div>
     </div>
-    <span class="cta">打開工具 →</span>
+
+    <div class="placard">
+      <div class="placard-top">
+        <h2>離線單據整理器</h2>
+        <span class="unit-no">NO.01</span>
+      </div>
+      <p>本機匯入單據相片（支援 HEIC／HEIF、JPG、PNG、WebP）、核數及多幣種換算（內置 MOP／CNY／HKD，可自訂貨幣並記喺本機）、沿紙邊去背、離線 OCR 讀取金額，並預覽及匯出 A3／A4 排版 PDF。</p>
+      <div class="tags">
+        <span class="tag">本機處理</span>
+        <span class="tag">自訂貨幣</span>
+        <span class="tag">離線 OCR</span>
+        <span class="tag">去背</span>
+        <span class="tag">匯出 PDF</span>
+      </div>
+      <span class="cta">打開工具 <span class="arrow" aria-hidden="true">→</span></span>
+    </div>
   </a>
 </section>
 
 <footer>
-  <p>所有工具均喺你嘅瀏覽器本機記憶體內執行，關閉或重新整理頁面後資料會清空；使用後請記得及時下載結果。</p>
+  <p>所有工具均喺你嘅瀏覽器本機執行，資料唔會上傳到任何伺服器。單據相片只放喺記憶體，關閉或重新整理頁面後會清空；自訂貨幣及匯率會記喺本機瀏覽器。使用後請記得及時下載結果。</p>
 </footer>
 </main>
 </body>
