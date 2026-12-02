@@ -31,9 +31,40 @@
 <button id="scan" disabled>批量讀取金額</button>
 <p id="ocrStatus" class="note" role="status"></p>
 <div id="totals" aria-live="polite"></div><p id="status" role="status"></p>
+<div id="cacheBar" class="cache-bar" aria-label="本機暫存狀態">
+<div class="cache-main">
+<span id="cacheSummary" class="cache-summary" role="status">正在檢查本機暫存…</span>
+<div class="cache-controls">
+<label class="cache-retention">保留模式<select id="retentionMode"><option value="7d" selected>7 日提醒</option><option value="30d">30 日提醒</option><option value="manual">不自動過期直到手動清除</option><option value="off">停用暫存</option></select></label>
+<button id="clearAll" type="button" class="danger" disabled>清除全部</button>
+</div>
+</div>
+<div id="cacheNotice" class="cache-banner cache-banner-warn" role="alert" hidden></div>
+<div id="expiryBanner" class="cache-banner cache-banner-warn" role="alert" hidden>
+<span id="expiryText"></span>
+<div class="cache-banner-actions">
+<button id="expiryClear" type="button" class="danger">立即清空</button>
+<button id="expiryKeep" type="button">繼續保留</button>
+</div>
+</div>
+<div id="pdfClearBanner" class="cache-banner cache-banner-info" role="status" hidden>
+<span>PDF 已下載；單據仍暫存於本機，完成核對後可一鍵清空。</span>
+<div class="cache-banner-actions">
+<button id="pdfClearBtn" type="button" class="danger">一鍵清空草稿</button>
+<button id="pdfClearDismiss" type="button">稍後再說</button>
+</div>
+</div>
+<div id="tabConflictBanner" class="cache-banner cache-banner-warn" role="alert" hidden>
+<span id="tabConflictText">偵測到另一個分頁剛更新了本機草稿，為免互相覆蓋，建議重新載入最新草稿。</span>
+<div class="cache-banner-actions">
+<button id="tabReloadBtn" type="button">重新載入最新草稿</button>
+<button id="tabIgnoreBtn" type="button">繼續使用此分頁</button>
+</div>
+</div>
+</div>
 </section>
 <div id="cards"></div>
-<p class="note">相片只放喺目前頁面記憶體，關閉或重新載入頁面會清空；自訂貨幣及匯率會記喺本機。完成後記得下載 PDF。</p>
+<p class="note privacy-note">單據同相片只暫存喺<strong>呢部裝置嘅呢個瀏覽器</strong>，完全不會上傳或跨機同步；無痕模式、清除網站資料、或 Safari 超過約 7 日無開頁，都有機會被系統清空。整理完請及時下載 PDF。</p>
 <footer class="licenses">
 <details class="note">
 <summary>離線元件及授權</summary>
@@ -49,6 +80,7 @@
 </main>
 <dialog id="crop"><h2>沿紙邊去背</h2><p class="note">順住紙邊點選 4–16 點（凸多邊形）。綠線內保留，線外變白；唔會改動原相。</p><div id="stage"><img id="source" alt="待去背的單據"><svg id="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div><p id="cropStatus" aria-live="polite"></p><div class="actions"><button id="undo">撤銷一點</button><button id="clear">重畫</button><button id="restore">恢復原相</button><button id="cancel">取消</button><button id="apply" class="primary">套用去背</button></div></dialog>
 <dialog id="preview"><h2>PDF 排版預覽</h2><p class="note">供核對頁別、單據順序、去背及金額；實際大小以下載嘅 PDF 為準。</p><div id="previewFrame"></div><button id="closePreview">關閉</button></dialog>
+<dialog id="confirmClear"><h2>確認清除全部單據</h2><p id="confirmClearText" class="note"></p><div class="actions"><button id="cancelClear" type="button">取消</button><button id="doClear" type="button" class="danger">確定清除全部</button></div></dialog>
 <script src="vendor/tesseract.min.js"></script>
 <script src="vendor/heic-to.js"></script>
 <script src="js/app.js"></script>
