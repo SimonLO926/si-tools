@@ -3,7 +3,7 @@ import {
   decodeSignal,
   extractSignalToken,
   computeSafetyCode,
-} from './p2p-codec.mjs?v=20261222';
+} from './p2p-codec.mjs?v=20261222b';
 import {
   generateRoomCode,
   normalizeRoomCode,
@@ -15,12 +15,13 @@ import {
   deriveCodeChannel,
   deriveCodeChannels,
   MultiBrokerHub,
-} from './signal-hub.mjs?v=20261222';
+} from './signal-hub.mjs?v=20261222b';
 
-const STUN_SERVERS = [
-  'stun:stun.qq.com:3478',
-  'stun:stun.miwifi.com:3478',
-  'stun:stun.chat.bilibili.com:3478',
+const ICE_SERVERS = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.chat.bilibili.com:3478' },
+  { urls: 'stun:stun.miwifi.com:3478' },
+  { urls: 'stun:stun.hitv.com:3478' },
 ];
 const MAX_HARD_FILE_BYTES = 200 * 1024 * 1024;
 const CHUNK_SIZE = 64 * 1024;
@@ -31,6 +32,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const HOST_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const JOIN_HELLO_INTERVAL_MS = 1500;
 const JOIN_MAX_HELLOS = 12;
+const ICE_CAND_FLUSH_MS = 150;
+const ICE_WATCHDOG_MS = 15000;
 
 const $ = (id) => document.getElementById(id);
 const isWeChat = /MicroMessenger/i.test(navigator.userAgent || '');
@@ -48,6 +51,8 @@ const state = {
   idleTimer: null,
   helloTimer: null,
   retryTimer: null,
+  candFlushTimer: null,
+  iceWatchdogTimer: null,
   sendQueue: Promise.resolve(),
   rxFile: null,
   rxChunks: [],
@@ -187,6 +192,14 @@ function clearSignalTimers() {
   if (state.retryTimer) {
     clearTimeout(state.retryTimer);
     state.retryTimer = null;
+  }
+  if (state.candFlushTimer) {
+    clearTimeout(state.candFlushTimer);
+    state.candFlushTimer = null;
+  }
+  if (state.iceWatchdogTimer) {
+    clearTimeout(state.iceWatchdogTimer);
+    state.iceWatchdogTimer = null;
   }
 }
 
@@ -336,7 +349,8 @@ function addPreFiles(fileList) {
 function createPeerConnection() {
   closePeer();
   const pc = new RTCPeerConnection({
-    iceServers: [{ urls: STUN_SERVERS }],
+    iceServers: ICE_SERVERS,
+    iceCandidatePoolSize: 2,
   });
   state.pc = pc;
   pc.addEventListener('connectionstatechange', () => {
@@ -348,11 +362,8 @@ function createPeerConnection() {
       if (state.connected) {
         showToast('直連已斷開');
         returnToPairing();
-      } else if (pc.connectionState === 'failed' && state.mode === 'quick') {
-        setPairError('WebRTC 直連建立失敗，可能受限於嚴格防火牆；請重試或使用本機單檔版。');
-        $('btn-join-room').disabled = false;
-        $('join-status-pill').hidden = true;
-        setStatusPill('host-status-dot', 'host-status-text', '連線失敗，請點「換一組」重試', 'error');
+      } else if (pc.connectionState === 'failed' && state.mode !== 'quick') {
+        setPairError('離線直連建立失敗，請確認雙方處於同一區域網絡並重新配對。');
       }
     }
   });
@@ -514,11 +525,170 @@ function returnToPairing(opts = {}) {
   }
 }
 
-/* ================= QUICK CONNECT (6-CHAR ALPHANUMERIC & 1-SCAN QR) ================= */
+/* ================= QUICK CONNECT (6-CHAR ALPHANUMERIC & 1-SCAN QR + TRICKLE ICE) ================= */
 
 function buildQuickUrl(code, secret) {
   const base = window.location.origin + window.location.pathname;
   return `${base}#r=${code}.${secret}`;
+}
+
+function recordCandStats(candStr, side, stats, seenSet) {
+  if (!candStr) return;
+  if (seenSet) {
+    if (seenSet.has(candStr)) return;
+    seenSet.add(candStr);
+  }
+  const isHost = candStr.includes(' typ host');
+  const isSrflx = candStr.includes(' typ srflx');
+  if (side === 'local') {
+    if (isHost) stats.localHost += 1;
+    else if (isSrflx) stats.localSrflx += 1;
+  } else {
+    if (isHost) stats.remoteHost += 1;
+    else if (isSrflx) stats.remoteSrflx += 1;
+  }
+}
+
+function serializeCandidate(cand) {
+  if (typeof cand.toJSON === 'function') return cand.toJSON();
+  return {
+    candidate: cand.candidate,
+    sdpMid: cand.sdpMid,
+    sdpMLineIndex: cand.sdpMLineIndex,
+  };
+}
+
+function createIceDiagnostics(stats) {
+  return `已與對方交換連線資訊（本機位址 ${stats.localHost}／公網位址 ${stats.localSrflx}，對方 ${stats.remoteHost}／${stats.remoteSrflx}），但 WebRTC 穿透逾時。常見原因：手機用 4G/5G 對稱 NAT 跨網，或公司／公共 Wi-Fi 開啟了 AP 裝置隔離。建議：① 兩台連到同一個家庭 Wi-Fi（或開手機熱點畀電腦連）；② 或改用下方「自架伺服器／本機單檔版」。`;
+}
+
+function createTrickleSession(peerId) {
+  return {
+    peerId,
+    lockedPeerId: '',
+    replyChannel: null,
+    offerPayload: null,
+    answerPayload: null,
+    offerHandled: false,
+    answerHandled: false,
+    sdpSent: false,
+    remoteDescSet: false,
+    localCandBatch: [],
+    allLocalCands: [],
+    pendingRemoteCands: [],
+    seenRemoteCandSet: new Set(),
+    stats: { localHost: 0, localSrflx: 0, remoteHost: 0, remoteSrflx: 0 },
+    failedReported: false,
+  };
+}
+
+function flushLocalCandidates(session, hub, getChannel, getTo, seq) {
+  if (state.candFlushTimer) {
+    clearTimeout(state.candFlushTimer);
+    state.candFlushTimer = null;
+  }
+  if (seq !== state.sessionSeq || state.connected || !session.sdpSent) return;
+  const ch = getChannel();
+  const to = getTo();
+  if (!ch || !to || session.localCandBatch.length === 0) return;
+  const cands = session.localCandBatch.splice(0);
+  hub.publish(ch, { t: 'ice', from: session.peerId, to, cands });
+}
+
+function scheduleCandFlush(session, hub, getChannel, getTo, seq) {
+  if (state.candFlushTimer) return;
+  state.candFlushTimer = setTimeout(() => {
+    flushLocalCandidates(session, hub, getChannel, getTo, seq);
+  }, ICE_CAND_FLUSH_MS);
+}
+
+function republishAllLocalCandidates(session, hub, ch, to) {
+  if (!ch || !to || session.allLocalCands.length === 0) return;
+  hub.publish(ch, { t: 'ice', from: session.peerId, to, cands: session.allLocalCands });
+}
+
+function reportQuickIceFailure(session, seq, isHost) {
+  if (seq !== state.sessionSeq || state.connected || session.failedReported) return;
+  session.failedReported = true;
+  if (state.iceWatchdogTimer) {
+    clearTimeout(state.iceWatchdogTimer);
+    state.iceWatchdogTimer = null;
+  }
+  if (state.retryTimer) {
+    clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+  }
+  $('btn-join-room').disabled = false;
+  $('join-status-pill').hidden = true;
+  if (isHost) {
+    setStatusPill('host-status-dot', 'host-status-text', '穿透逾時，請點「換一組」重試', 'error');
+  }
+  setPairError(createIceDiagnostics(session.stats));
+}
+
+function armIceWatchdog(session, seq, isHost) {
+  if (state.iceWatchdogTimer) {
+    clearTimeout(state.iceWatchdogTimer);
+  }
+  state.iceWatchdogTimer = setTimeout(() => {
+    reportQuickIceFailure(session, seq, isHost);
+  }, ICE_WATCHDOG_MS);
+}
+
+function attachQuickIceHandlers(pc, session, hub, getChannel, getTo, seq, isHost) {
+  const dotId = isHost ? 'host-status-dot' : 'join-status-dot';
+  const textId = isHost ? 'host-status-text' : 'join-status-text';
+
+  pc.addEventListener('icecandidate', (ev) => {
+    if (seq !== state.sessionSeq || pc !== state.pc || state.connected) return;
+    if (!ev.candidate || !ev.candidate.candidate) {
+      if (session.sdpSent) flushLocalCandidates(session, hub, getChannel, getTo, seq);
+      return;
+    }
+    const serialized = serializeCandidate(ev.candidate);
+    recordCandStats(serialized.candidate, 'local', session.stats);
+    session.allLocalCands.push(serialized);
+    session.localCandBatch.push(serialized);
+    if (session.sdpSent) {
+      scheduleCandFlush(session, hub, getChannel, getTo, seq);
+    }
+  });
+
+  pc.addEventListener('iceconnectionstatechange', () => {
+    if (seq !== state.sessionSeq || pc !== state.pc || state.connected) return;
+    if (pc.iceConnectionState === 'checking') {
+      setStatusPill(dotId, textId, '已找到對方，正在測試穿透路徑…', 'wait');
+    } else if (pc.iceConnectionState === 'failed') {
+      reportQuickIceFailure(session, seq, isHost);
+    }
+  });
+
+  pc.addEventListener('connectionstatechange', () => {
+    if (seq !== state.sessionSeq || pc !== state.pc || state.connected) return;
+    if (pc.connectionState === 'failed') {
+      reportQuickIceFailure(session, seq, isHost);
+    }
+  });
+}
+
+function handleIncomingIce(pc, session, cands) {
+  if (!Array.isArray(cands)) return;
+  for (const cand of cands) {
+    if (!cand || typeof cand.candidate !== 'string' || !cand.candidate) continue;
+    recordCandStats(cand.candidate, 'remote', session.stats, session.seenRemoteCandSet);
+    if (session.remoteDescSet && pc) {
+      pc.addIceCandidate(cand).catch(() => {});
+    } else {
+      session.pendingRemoteCands.push(cand);
+    }
+  }
+}
+
+function flushPendingRemoteCandidates(pc, session) {
+  const queued = session.pendingRemoteCands.splice(0);
+  for (const cand of queued) {
+    pc.addIceCandidate(cand).catch(() => {});
+  }
 }
 
 async function startQuickHost() {
@@ -555,13 +725,7 @@ async function startQuickHost() {
 
   setStatusPill('host-status-dot', 'host-status-text', '正在連接配對節點…', 'wait');
 
-  const session = {
-    peerId: hostId,
-    lockedPeerId: '',
-    replyChannel: null,
-    offerPayload: null,
-    answerHandled: false,
-  };
+  const session = createTrickleSession(hostId);
 
   state.idleTimer = setTimeout(() => {
     if (seq !== state.sessionSeq || state.connected || session.lockedPeerId) return;
@@ -592,8 +756,8 @@ async function startQuickHost() {
         setStatusPill('host-status-dot', 'host-status-text', `等待對方加入（${readyCount}/${totalCount} 節點就緒）`, 'ok');
         setPairError('');
       } else if (failedCount >= totalCount) {
-        setStatusPill('host-status-dot', 'host-status-text', '無法連接配對節點', 'error');
-        setPairError('無法連接免費公共配對節點，請檢查網絡或切換下方「純離線手動配對」。');
+        setStatusPill('host-status-dot', 'host-status-text', '正在重試配對節點…', 'wait');
+        setPairError('暫時無法連接公共配對節點，正在自動重試；亦可切換下方「純離線手動配對」。');
       }
     },
     onEnvelope: async (msg, channel) => {
@@ -603,6 +767,7 @@ async function startQuickHost() {
         if (session.lockedPeerId) {
           if (msg.from === session.lockedPeerId && session.offerPayload && session.replyChannel) {
             hub.publish(session.replyChannel, session.offerPayload);
+            republishAllLocalCandidates(session, hub, session.replyChannel, session.lockedPeerId);
           }
           return;
         }
@@ -614,15 +779,23 @@ async function startQuickHost() {
 
         try {
           const pc = createPeerConnection();
+          attachQuickIceHandlers(
+            pc,
+            session,
+            hub,
+            () => session.replyChannel,
+            () => session.lockedPeerId,
+            seq,
+            true,
+          );
           const dc = pc.createDataChannel('lightsend', { ordered: true });
           attachDataChannel(dc);
 
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
-          await waitForICE(pc, { fast: true });
           if (seq !== state.sessionSeq || pc !== state.pc || !pc.localDescription) return;
 
-          const offerTok = await encodeSignal('offer', pc.localDescription.sdp);
+          const offerTok = await encodeSignal('offer', pc.localDescription.sdp, { skipPrune: true });
           if (seq !== state.sessionSeq) return;
           session.offerPayload = {
             t: 'offer',
@@ -631,16 +804,30 @@ async function startQuickHost() {
             s: offerTok,
           };
           await hub.publish(channel, session.offerPayload);
+          session.sdpSent = true;
+          flushLocalCandidates(session, hub, () => session.replyChannel, () => session.lockedPeerId, seq);
+          armIceWatchdog(session, seq, true);
 
           state.retryTimer = setTimeout(() => {
             if (seq !== state.sessionSeq || state.connected || session.answerHandled) return;
             hub.publish(channel, session.offerPayload);
-          }, 2000);
+            republishAllLocalCandidates(session, hub, channel, session.lockedPeerId);
+          }, 2500);
         } catch (err) {
           if (seq !== state.sessionSeq) return;
           setPairError(err.message || '建立直連邀請失敗，請點「換一組」重試。');
           setStatusPill('host-status-dot', 'host-status-text', '握手失敗，請重試', 'error');
         }
+        return;
+      }
+
+      if (
+        msg.t === 'ice' &&
+        session.lockedPeerId &&
+        msg.from === session.lockedPeerId &&
+        msg.to === session.peerId
+      ) {
+        handleIncomingIce(state.pc, session, msg.cands);
         return;
       }
 
@@ -662,7 +849,9 @@ async function startQuickHost() {
           const desc = await decodeSignal(msg.s);
           if (seq !== state.sessionSeq || desc.type !== 'answer' || !state.pc) return;
           await state.pc.setRemoteDescription(new RTCSessionDescription(desc));
-          setStatusPill('host-status-dot', 'host-status-text', '正在完成 DTLS 加密握手…', 'wait');
+          session.remoteDescSet = true;
+          flushPendingRemoteCandidates(state.pc, session);
+          setStatusPill('host-status-dot', 'host-status-text', '已找到對方，正在測試穿透路徑…', 'wait');
         } catch (err) {
           if (seq !== state.sessionSeq) return;
           session.answerHandled = false;
@@ -708,22 +897,25 @@ async function startQuickJoin({ code, secret }) {
   if (seq !== state.sessionSeq) return;
 
   const joinerId = generateId(8);
-  const session = {
-    peerId: joinerId,
-    offerHandled: false,
-    answerPayload: null,
-  };
+  const session = createTrickleSession(joinerId);
+  let hostPeerId = '';
 
   const hub = new MultiBrokerHub({
     channels: [channel],
     onStatus: ({ readyCount, failedCount, totalCount, closed }) => {
       if (closed || seq !== state.sessionSeq || state.connected) return;
       if (readyCount === 0 && failedCount >= totalCount) {
-        setStatusPill('join-status-dot', 'join-status-text', '無法連接配對節點', 'error');
+        setStatusPill('join-status-dot', 'join-status-text', '正在重試配對節點…', 'wait');
       }
     },
     onEnvelope: async (msg, ch) => {
       if (seq !== state.sessionSeq || state.connected) return;
+
+      if (msg.t === 'ice' && msg.to === session.peerId && (!hostPeerId || msg.from === hostPeerId)) {
+        handleIncomingIce(state.pc, session, msg.cands);
+        return;
+      }
+
       if (msg.t !== 'offer' || msg.to !== session.peerId || typeof msg.s !== 'string') return;
 
       if (state.helloTimer) {
@@ -734,10 +926,13 @@ async function startQuickJoin({ code, secret }) {
       if (session.offerHandled) {
         if (session.answerPayload) {
           hub.publish(ch, session.answerPayload);
+          republishAllLocalCandidates(session, hub, ch, hostPeerId);
         }
         return;
       }
       session.offerHandled = true;
+      hostPeerId = msg.from || '';
+      session.replyChannel = ch;
       setStatusPill('join-status-dot', 'join-status-text', '已找到對方，正在建立加密直連…', 'wait');
 
       try {
@@ -745,32 +940,47 @@ async function startQuickJoin({ code, secret }) {
         if (seq !== state.sessionSeq || offerDesc.type !== 'offer') return;
 
         const pc = createPeerConnection();
+        attachQuickIceHandlers(
+          pc,
+          session,
+          hub,
+          () => session.replyChannel,
+          () => hostPeerId,
+          seq,
+          false,
+        );
         pc.addEventListener('datachannel', (ev) => {
           if (pc !== state.pc) return;
           attachDataChannel(ev.channel);
         });
 
         await pc.setRemoteDescription(new RTCSessionDescription(offerDesc));
+        session.remoteDescSet = true;
+        flushPendingRemoteCandidates(pc, session);
+
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await waitForICE(pc, { fast: true });
         if (seq !== state.sessionSeq || pc !== state.pc || !pc.localDescription) return;
 
-        const ansTok = await encodeSignal('answer', pc.localDescription.sdp);
+        const ansTok = await encodeSignal('answer', pc.localDescription.sdp, { skipPrune: true });
         if (seq !== state.sessionSeq) return;
         session.answerPayload = {
           t: 'answer',
           from: session.peerId,
-          to: msg.from || '',
+          to: hostPeerId,
           s: ansTok,
         };
         await hub.publish(ch, session.answerPayload);
-        setStatusPill('join-status-dot', 'join-status-text', '正在完成 DTLS 加密握手…', 'wait');
+        session.sdpSent = true;
+        flushLocalCandidates(session, hub, () => session.replyChannel, () => hostPeerId, seq);
+        armIceWatchdog(session, seq, false);
+        setStatusPill('join-status-dot', 'join-status-text', '已找到對方，正在測試穿透路徑…', 'wait');
 
         state.retryTimer = setTimeout(() => {
           if (seq !== state.sessionSeq || state.connected) return;
           hub.publish(ch, session.answerPayload);
-        }, 2000);
+          republishAllLocalCandidates(session, hub, ch, hostPeerId);
+        }, 2500);
       } catch (err) {
         if (seq !== state.sessionSeq) return;
         session.offerHandled = false;
@@ -1412,6 +1622,12 @@ function bindEvents() {
     if (!val.trim()) return;
     $('live-text-input').value = '';
     enqueueSendText(val);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !state.connected && state.signalHub) {
+      state.signalHub.reconnectIfNeeded();
+    }
   });
 
   window.addEventListener('hashchange', () => {

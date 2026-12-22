@@ -157,3 +157,12 @@ test('computeSafetyCode is symmetric and returns a 4-digit string', async () => 
   assert.equal(sasAB, sasBA);
   assert.equal(await computeSafetyCode('v=0\r\n', SAMPLE_ANSWER_SDP), '');
 });
+
+test('encodeSignal with skipPrune preserves full SDP including TCP candidates', async () => {
+  const token = await encodeSignal('offer', SAMPLE_OFFER_SDP, { skipPrune: true });
+  const decoded = await decodeSignal(token);
+  assert.equal(decoded.type, 'offer');
+  assert.ok(decoded.sdp.includes(' tcp '), 'TCP candidate should be kept when skipPrune is true');
+  assert.ok(decoded.sdp.includes('fe80::1'), 'IPv6 host candidate should be kept');
+  assert.ok(decoded.sdp.includes('fd00::2'), 'All UDP candidates should be kept');
+});
