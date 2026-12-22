@@ -13,13 +13,10 @@
 - **預覽及匯出 PDF**：支援 A3（每頁 12 張）或 A4（每頁 6 張）排版預覽與本機生成 PDF。
 
 ### 輕傳 QingChuan（`tools/qingchuan/`）
-全平台免安裝跨網檔案與文字快傳工具（單一 Go 靜態執行檔、零外部 CDN、支援內地可用 STUN 與微信瀏覽器提示）：
-- **跨網快傳**：2 MB 分片上傳（自動重試），支援 ≤100 MB 檔案、多檔自動打包 ZIP 與斷點續傳下載。
-- **區網直連（WebRTC P2P）**：同 Wi-Fi 點對點直傳，連線較慢可一鍵切換為跨網快傳。
-- **安全性**：選填 4–12 位密碼（錯誤 5 次自動銷毀）、閱後即焚、到期自動清除與嚴格 CSP。
-- **雲端部署**：根目錄已附 [`render.yaml`](render.yaml)（`rootDir: tools/qingchuan`），可直接連接 Render Blueprint 一鍵部署；亦可部署於 Northflank Sandbox（Dockerfile：`tools/qingchuan/Dockerfile`，Context：`tools/qingchuan`，Port：`8080`）或 Koyeb。
-- **本機 / Docker 運行**：詳見 [tools/qingchuan/README.md](tools/qingchuan/README.md)。
-- **GitHub Pages 入口頁**：`tools/qingchuan/index.html`（可填入已部署的輕傳服務網址或下載桌面免安裝版）。
+零伺服器、全平台免安裝的端對端加密快傳工具（直接喺 GitHub Pages 打開即用，零外部 CDN、支援內地可用 STUN 與微信瀏覽器提示）：
+- **零伺服器 WebRTC 直連（預設，即開即用）**：透過內建離線 QR 產生器（`qrcode-generator`）與鏡頭掃碼（`jsQR`），傳送端同接收端互掃一次即可建立 DTLS 加密 `RTCDataChannel`；同 Wi-Fi 滿速雙向互傳檔案（建議 ≤100 MB，硬上限 200 MB）與文字，支援剪貼簿貼上截圖與圖片預覽，資料全程唔經過 GitHub 或任何第三方伺服器。
+- **無鏡頭／電腦友善**：除鏡頭掃碼外，亦支援一鍵複製／貼上邀請連結與 `a:z1...` 確認碼。
+- **進階可選：自架 Go 伺服器 / 本機單檔版**：同目錄亦保留 Go 1.24 單檔後端與 `Dockerfile`（及根目錄 [`render.yaml`](render.yaml)），適合需要「6 位取件碼單向快傳 / 嚴格防火牆跨網 / 閱後即焚」場景。詳見 [tools/qingchuan/README.md](tools/qingchuan/README.md)。
 
 ## 本地打開方式
 
@@ -38,15 +35,16 @@ http://127.0.0.1:8080/
 再從首頁進入《離線單據整理器》或《輕傳》（或直接打開 `http://127.0.0.1:8080/tools/receipt-organizer/`、`http://127.0.0.1:8080/tools/qingchuan/`）。
 
 > **點解建議用本機 HTTP 而唔係直接雙擊 `file://`？**  
-> 本工具以獨立檔案載入 Web Worker、WebAssembly（`.wasm`）及本機語言模型（`.traineddata.gz`）。瀏覽器對 `file://` 協議有較嚴格的同源限制，直接以 `file://` 開啟時 Worker 與本機 `fetch` 可能會被封鎖；透過本機靜態伺服器（`127.0.0.1`）開啟即可正常離線運作。
+> 本工具以獨立檔案載入 ES Module、Web Worker、WebAssembly（`.wasm`）及本機語言模型（`.traineddata.gz`）。瀏覽器對 `file://` 協議有較嚴格的同源限制，直接以 `file://` 開啟時 Worker 與本機 `fetch` 可能會被封鎖；透過本機靜態伺服器（`127.0.0.1`）開啟即可正常離線運作。
 
 ## 隱私與使用注意
 
 - **離線單據整理器（純本機）**：所有單據相片、OCR 辨字及 PDF 生成均只於瀏覽器本機進行，不會上傳到任何伺服器；頁面 CSP 亦刻意封鎖外部網絡資源。單據與相片工作副本會以 IndexedDB 暫存於目前裝置的目前瀏覽器（預設 7 日未操作提醒，唔會靜默刪除；可切換 30 日提醒、不自動過期或停用暫存），自訂貨幣與偏好設定存放於 `localStorage`。
-- **輕傳（按通道決定）**：區網直連（P2P）檔案唔經伺服器；跨網快傳只喺你自架嘅伺服器暫存並按有效期或「閱後即焚」自動清除。GitHub Pages 入口頁本身唔會收集或上傳任何檔案。
+- **輕傳（零伺服器點對點加密）**：GitHub Pages 預設版本全程唔經任何中繼伺服器，檔案與文字只透過 WebRTC DTLS 端對端加密喺雙方裝置之間直接傳送；關閉或斷開頁面即自動釋放記憶體。
 
 ## 授權說明
 
 - 本合集本身的開源授權尚未指定（未附帶專案級 LICENSE 檔）。
 - `tools/receipt-organizer/vendor/` 內包含的第三方離線元件（Tesseract.js、Tesseract.js-core、tessdata_fast 語言模型、heic-to 及 libheif）各自受其原有開源許可約束，完整第三方聲明請參閱 [tools/receipt-organizer/vendor/NOTICE.txt](tools/receipt-organizer/vendor/NOTICE.txt)。
-- `tools/qingchuan/` 使用 `github.com/skip2/go-qrcode`（MIT 授權）生成 SVG 二維碼。
+- `tools/qingchuan/libs/` 內包含 `qrcode-generator`（MIT 授權）及 `jsQR`（Apache-2.0 授權），完整聲明請參閱 [tools/qingchuan/libs/NOTICE.txt](tools/qingchuan/libs/NOTICE.txt)。
+- `tools/qingchuan/` 可選的 Go 單檔後端使用 `github.com/skip2/go-qrcode`（MIT 授權）生成 SVG 二維碼。
