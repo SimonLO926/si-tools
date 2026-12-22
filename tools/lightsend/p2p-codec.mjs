@@ -424,14 +424,18 @@ export async function encodeSignal(type, sdp, opts = {}) {
     if (compact) return compact;
   }
 
-  const pruned = pruneSDP(sdp);
-  const payload = JSON.stringify({ t: type === 'offer' ? 'o' : 'a', s: pruned });
+  const body = opts.skipPrune ? String(sdp || '') : pruneSDP(sdp);
+  const payload = JSON.stringify({ t: type === 'offer' ? 'o' : 'a', s: body });
   const rawBytes = new TextEncoder().encode(payload);
 
   const canCompress = !opts.disableCompression && typeof CompressionStream === 'function';
   if (canCompress) {
-    const compressed = await compressDeflateRaw(rawBytes);
-    return `z1.${bytesToBase64Url(compressed)}`;
+    try {
+      const compressed = await compressDeflateRaw(rawBytes);
+      return `z1.${bytesToBase64Url(compressed)}`;
+    } catch {
+      // Older Safari/WeChat WebViews may expose CompressionStream without deflate-raw.
+    }
   }
   return `p1.${bytesToBase64Url(rawBytes)}`;
 }

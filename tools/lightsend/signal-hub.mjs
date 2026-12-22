@@ -395,46 +395,65 @@ export function parseMqttStream(buffer) {
 
 /* ================= WEBSOCKET CLIENT & MULTI-BROKER HUB ================= */
 
+const CONNECT_WATCHDOG_MS = 6000;
+const RECONNECT_BACKOFF_MS = [2000, 4000, 8000, 8000, 8000, 8000];
+
 export class MqttWsClient {
-  constructor(url, { topics, onReady, onMessage, onError, onClose }) {
+  constructor(url, { topics, onReady, onMessage, onError, onInitialFail, onClose }) {
     this.url = url;
     this.topics = [...new Set(topics || [])];
     this.onReady = onReady || (() => {});
     this.onMessage = onMessage || (() => {});
     this.onError = onError || (() => {});
+    this.onInitialFail = onInitialFail || (() => {});
     this.onClose = onClose || (() => {});
     this.ws = null;
     this.rxBuf = new Uint8Array(0);
     this.pingTimer = null;
+    this.connectTimer = null;
+    this.reconnectTimer = null;
+    this.retryCount = 0;
     this.ready = false;
     this.closed = false;
-    this.hasFailed = false;
+    this.attemptFailed = false;
+    this.initialReported = false;
     this.connect();
   }
 
   connect() {
+    if (this.closed) return;
+    this.teardownSocket(false);
+    this.rxBuf = new Uint8Array(0);
+    this.ready = false;
+    this.attemptFailed = false;
+
     let ws;
     try {
       ws = new WebSocket(this.url, 'mqtt');
     } catch (err) {
-      this.fail(err);
+      this.handleAttemptFailure(err);
       return;
     }
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
 
+    this.connectTimer = setTimeout(() => {
+      if (this.closed || ws !== this.ws || this.ready) return;
+      this.handleAttemptFailure(new Error('配對節點連線逾時'));
+    }, CONNECT_WATCHDOG_MS);
+
     ws.addEventListener('open', () => {
-      if (this.closed) return;
-      const cid = `qc_${generateId(9).replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`;
+      if (this.closed || ws !== this.ws) return;
+      const cid = `ls_${generateId(9).replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`;
       try {
         ws.send(buildConnectPacket(cid, 30));
       } catch (err) {
-        this.fail(err);
+        this.handleAttemptFailure(err);
       }
     });
 
     ws.addEventListener('message', (ev) => {
-      if (this.closed) return;
+      if (this.closed || ws !== this.ws) return;
       const chunk = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : null;
       if (!chunk || chunk.length === 0) return;
 
@@ -443,7 +462,7 @@ export class MqttWsClient {
       try {
         parsed = parseMqttStream(this.rxBuf);
       } catch (err) {
-        this.fail(err);
+        this.handleAttemptFailure(err);
         return;
       }
       this.rxBuf = parsed.remaining;
@@ -451,23 +470,26 @@ export class MqttWsClient {
       for (const pkt of parsed.packets) {
         if (pkt.type === 2) {
           if (pkt.returnCode !== 0) {
-            this.fail(new Error(`MQTT CONNACK 拒絕 (${pkt.returnCode})`));
+            this.handleAttemptFailure(new Error(`MQTT CONNACK 拒絕 (${pkt.returnCode})`));
             return;
           }
           try {
             ws.send(buildSubscribePacket(1, this.topics));
           } catch (err) {
-            this.fail(err);
+            this.handleAttemptFailure(err);
             return;
           }
         } else if (pkt.type === 9) {
           const accepted = pkt.returnCodes.length === 0 || pkt.returnCodes.some((rc) => rc !== 0x80);
           if (!accepted) {
-            this.fail(new Error('MQTT 訂閱失敗'));
+            this.handleAttemptFailure(new Error('MQTT 訂閱失敗'));
             return;
           }
           if (!this.ready) {
+            this.stopConnectTimer();
             this.ready = true;
+            this.retryCount = 0;
+            this.initialReported = true;
             this.startPing();
             this.onReady();
           }
@@ -478,18 +500,25 @@ export class MqttWsClient {
     });
 
     ws.addEventListener('error', () => {
-      if (!this.closed) this.fail(new Error('WebSocket 連線失敗'));
+      if (this.closed || ws !== this.ws) return;
+      this.handleAttemptFailure(new Error('WebSocket 連線失敗'));
     });
 
     ws.addEventListener('close', () => {
-      this.stopPing();
-      this.ready = false;
-      if (!this.closed) {
-        this.closed = true;
-        if (!this.hasFailed) this.onError(new Error('連線已關閉'));
-        this.onClose();
-      }
+      if (this.closed || ws !== this.ws) return;
+      this.handleAttemptFailure(new Error('連線已關閉'));
     });
+  }
+
+  reconnectNow() {
+    if (this.closed || this.ready) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.retryCount = 0;
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
+    this.connect();
   }
 
   startPing() {
@@ -509,13 +538,49 @@ export class MqttWsClient {
     }
   }
 
-  fail(err) {
-    if (this.hasFailed) return;
-    this.hasFailed = true;
-    this.ready = false;
+  stopConnectTimer() {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
+  teardownSocket(sendDisconnect) {
     this.stopPing();
-    this.onError(err);
-    this.close();
+    this.stopConnectTimer();
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      try {
+        if (sendDisconnect && ws.readyState === WebSocket.OPEN) {
+          ws.send(Uint8Array.of(0xe0, 0x00)); // DISCONNECT
+        }
+        ws.close();
+      } catch {}
+    }
+  }
+
+  handleAttemptFailure(err) {
+    if (this.closed || this.attemptFailed) return;
+    this.attemptFailed = true;
+    const wasReady = this.ready;
+    this.ready = false;
+    this.teardownSocket(false);
+
+    if (!this.initialReported) {
+      this.initialReported = true;
+      this.onInitialFail(err);
+    }
+    this.onError(err, { wasReady });
+
+    if (!this.closed && this.retryCount < RECONNECT_BACKOFF_MS.length) {
+      const delay = RECONNECT_BACKOFF_MS[this.retryCount];
+      this.retryCount += 1;
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        if (!this.closed && !this.ready) this.connect();
+      }, delay);
+    }
   }
 
   publish(topic, payloadBytes) {
@@ -534,16 +599,11 @@ export class MqttWsClient {
     if (this.closed) return;
     this.closed = true;
     this.ready = false;
-    this.stopPing();
-    if (this.ws) {
-      try {
-        if (this.ws.readyState === WebSocket.OPEN) {
-          this.ws.send(Uint8Array.of(0xe0, 0x00)); // DISCONNECT
-        }
-        this.ws.close();
-      } catch {}
-      this.ws = null;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
+    this.teardownSocket(true);
     this.onClose();
   }
 }
@@ -558,6 +618,7 @@ export class MultiBrokerHub {
     this.onStatus = onStatus || (() => {});
     this.onEnvelope = onEnvelope || (() => {});
     this.states = new Map();
+    this.initialFailed = new Set();
     this.clients = [];
     this.seenMids = new Set();
     this.seenOrder = [];
@@ -571,6 +632,7 @@ export class MultiBrokerHub {
         topics,
         onReady: () => this.handleReady(url),
         onMessage: (topic, payload) => this.handleMessage(topic, payload),
+        onInitialFail: () => this.handleInitialFail(url),
         onError: () => this.handleError(url),
         onClose: () => this.handleClose(url),
       });
@@ -601,6 +663,7 @@ export class MultiBrokerHub {
   handleReady(url) {
     if (this.closed) return;
     this.states.set(url, 'ready');
+    this.initialFailed.delete(url);
     this.emitStatus();
     if (this.readyWaiters.length > 0) {
       const waiters = this.readyWaiters.splice(0);
@@ -608,25 +671,33 @@ export class MultiBrokerHub {
     }
   }
 
-  handleError(url) {
+  handleInitialFail(url) {
     if (this.closed) return;
-    if (this.states.get(url) !== 'ready') {
-      this.states.set(url, 'failed');
-    } else {
-      this.states.set(url, 'failed');
-    }
-    this.emitStatus();
+    this.initialFailed.add(url);
     const c = this.counts();
-    if (c.readyCount === 0 && c.failedCount >= c.totalCount && this.readyWaiters.length > 0) {
+    if (c.readyCount === 0 && this.initialFailed.size >= c.totalCount && this.readyWaiters.length > 0) {
       const waiters = this.readyWaiters.splice(0);
       for (const w of waiters) w.reject(new Error('所有配對節點均無法連線'));
     }
+  }
+
+  handleError(url) {
+    if (this.closed) return;
+    this.states.set(url, 'failed');
+    this.emitStatus();
   }
 
   handleClose(url) {
     if (this.states.get(url) === 'ready') {
       this.states.set(url, this.closed ? 'closed' : 'failed');
       this.emitStatus();
+    }
+  }
+
+  reconnectIfNeeded() {
+    if (this.closed) return;
+    for (const client of this.clients) {
+      client.reconnectNow();
     }
   }
 
@@ -653,7 +724,7 @@ export class MultiBrokerHub {
     if (this.closed) return Promise.reject(new Error('連線已取消'));
     const c = this.counts();
     if (c.readyCount >= 1) return Promise.resolve(c);
-    if (c.failedCount >= c.totalCount) return Promise.reject(new Error('所有配對節點均無法連線'));
+    if (this.initialFailed.size >= c.totalCount) return Promise.reject(new Error('所有配對節點均無法連線'));
 
     return new Promise((resolve, reject) => {
       const waiter = {
