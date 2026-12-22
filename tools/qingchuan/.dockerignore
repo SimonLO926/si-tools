@@ -7,3 +7,8 @@ qingchuan.exe
 tmp/
 data/
 index.html
+style.css
+app.js
+p2p-codec.mjs
+p2p-codec.test.mjs
+libs/
