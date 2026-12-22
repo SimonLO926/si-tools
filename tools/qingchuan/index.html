@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
+<meta name="description" content="輕傳 QingChuan — 全平台免安裝跨網快傳入口，支援 100MB 以內跨網分片快傳與同區網 WebRTC 直連。">
+<title>輕傳 QingChuan — si's tools</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Crect x='5' y='6' width='22' height='18' rx='4' fill='%23c8cac4'/%3E%3Crect x='8' y='9' width='16' height='12' rx='2' fill='%230e1417'/%3E%3Ccircle cx='23' cy='21.5' r='1.1' fill='%235ce0b8'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0a0a0b;
+  --panel:#111417;
+  --panel-hi:#161b20;
+  --ink:#efeee9;
+  --muted:#a0a4ab;
+  --dim:#6e737b;
+  --accent:#5ce0b8;
+  --accent-ink:#07120e;
+  --accent-soft:rgba(92,224,184,.12);
+  --line:rgba(255,255,255,.1);
+  --line-hi:rgba(92,224,184,.42);
+  --danger:#ff8f7a;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang TC","Microsoft YaHei","Noto Sans TC",sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{min-height:100%}
+body{
+  margin:0;
+  background:
+    radial-gradient(ellipse 76% 48% at 50% -10%,rgba(34,54,50,.48) 0%,rgba(10,10,11,0) 70%),
+    radial-gradient(ellipse 52% 40% at 88% 100%,rgba(22,34,32,.26) 0%,rgba(10,10,11,0) 70%),
+    var(--bg);
+  color:var(--ink);
+  font:15px/1.65 var(--sans);
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit}
+main{
+  max-width:920px;
+  margin:0 auto;
+  padding:clamp(28px,5vw,56px) clamp(18px,4vw,32px) 64px;
+}
+
+.topbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding-bottom:18px;
+  margin-bottom:clamp(26px,4.5vw,40px);
+  border-bottom:1px solid var(--line);
+}
+.back-link{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:7px 13px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:rgba(255,255,255,.03);
+  font:600 12.5px/1 var(--mono);
+  letter-spacing:.06em;
+  text-decoration:none;
+  color:var(--ink);
+  transition:border-color .18s ease,background-color .18s ease;
+}
+.back-link:hover,.back-link:focus-visible{
+  border-color:var(--line-hi);
+  background:var(--accent-soft);
+  outline:none;
+}
+.unit-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:9px;
+  font:600 11px/1 var(--mono);
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:var(--accent);
+  box-shadow:0 0 10px rgba(92,224,184,.8);
+}
+
+.hero{
+  margin-bottom:clamp(26px,4vw,38px);
+}
+h1{
+  margin:0 0 10px;
+  font-size:clamp(34px,6vw,56px);
+  line-height:1.06;
+  letter-spacing:-.035em;
+  font-weight:750;
+}
+h1 .en{
+  color:var(--accent);
+  font-weight:600;
+  font-size:.66em;
+  letter-spacing:-.01em;
+  margin-left:10px;
+}
+.lead{
+  margin:0;
+  max-width:60ch;
+  color:var(--muted);
+  font-size:15.5px;
+}
+.chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:16px;
+}
+.chip{
+  padding:5px 11px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:rgba(255,255,255,.035);
+  color:#cfd3d0;
+  font:500 11.5px/1 var(--mono);
+  letter-spacing:.05em;
+}
+
+.sections{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:20px;
+}
+.card{
+  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012)) var(--panel);
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:clamp(20px,3vw,28px);
+  box-shadow:0 16px 40px rgba(0,0,0,.38);
+}
+.card-head{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:8px;
+}
+.card h2{
+  margin:0;
+  font-size:20px;
+  letter-spacing:-.015em;
+}
+.card-kicker{
+  font:600 11px/1 var(--mono);
+  letter-spacing:.15em;
+  text-transform:uppercase;
+  color:var(--accent);
+}
+.card-desc{
+  margin:0 0 18px;
+  color:var(--muted);
+  font-size:14px;
+}
+
+.form-grid{
+  display:grid;
+  grid-template-columns:1.6fr 1fr;
+  gap:12px;
+  margin-bottom:14px;
+}
+.field{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.field label{
+  font:600 12px/1 var(--mono);
+  letter-spacing:.06em;
+  color:var(--muted);
+}
+.field input{
+  width:100%;
+  padding:11px 13px;
+  border-radius:11px;
+  border:1px solid rgba(255,255,255,.14);
+  background:#0b0e10;
+  color:var(--ink);
+  font:14px/1.3 var(--mono);
+  transition:border-color .16s ease,box-shadow .16s ease;
+}
+.field input:focus{
+  outline:none;
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px rgba(92,224,184,.16);
+}
+.field input::placeholder{
+  color:var(--dim);
+}
+
+.btn-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.btn{
+  appearance:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  padding:11px 18px;
+  border-radius:999px;
+  font:700 14px/1.2 var(--sans);
+  text-decoration:none;
+  cursor:pointer;
+  transition:transform .12s ease,background-color .16s ease,border-color .16s ease;
+}
+.btn:active{transform:translateY(1px)}
+.btn-primary{
+  border:0;
+  background:var(--accent);
+  color:var(--accent-ink);
+}
+.btn-primary:hover,.btn-primary:focus-visible{
+  background:#76e8c5;
+  outline:none;
+}
+.btn-secondary{
+  border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.04);
+  color:var(--ink);
+}
+.btn-secondary:hover,.btn-secondary:focus-visible{
+  border-color:var(--line-hi);
+  background:var(--accent-soft);
+  outline:none;
+}
+
+.notice{
+  margin:12px 0 0;
+  padding:10px 13px;
+  border-radius:10px;
+  border:1px solid rgba(255,143,122,.28);
+  background:rgba(255,143,122,.08);
+  color:var(--danger);
+  font-size:13px;
+}
+.hint-note{
+  margin:12px 0 0;
+  color:var(--dim);
+  font-size:12.5px;
+}
+.hint-note code{
+  font-family:var(--mono);
+  color:#cfd3d0;
+  background:rgba(255,255,255,.06);
+  padding:2px 5px;
+  border-radius:5px;
+}
+
+details.deploy-guide{
+  margin-top:16px;
+  border-top:1px solid var(--line);
+  padding-top:14px;
+}
+details.deploy-guide summary{
+  cursor:pointer;
+  font-size:13.5px;
+  font-weight:600;
+  color:var(--accent);
+  user-select:none;
+}
+.guide-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  margin-top:12px;
+}
+.guide-box{
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:14px;
+  background:#0d1012;
+}
+.guide-box h3{
+  margin:0 0 6px;
+  font-size:14px;
+}
+.guide-box ol{
+  margin:0;
+  padding-left:18px;
+  color:var(--muted);
+  font-size:13px;
+}
+.guide-box li+li{margin-top:4px}
+.guide-box code{
+  font-family:var(--mono);
+  color:#e1e5e2;
+  font-size:12px;
+  background:rgba(255,255,255,.06);
+  padding:1px 5px;
+  border-radius:4px;
+}
+
+.dl-list{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  margin:14px 0 0;
+}
+.dl-item{
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:13px;
+  background:#0d1012;
+}
+.dl-item strong{
+  display:block;
+  font-size:14px;
+  margin-bottom:4px;
+}
+.dl-item span{
+  display:block;
+  font-size:12.5px;
+  color:var(--muted);
+  line-height:1.45;
+}
+.code-block{
+  margin:14px 0 0;
+  padding:12px 14px;
+  border-radius:11px;
+  border:1px solid var(--line);
+  background:#090b0d;
+  color:#d9ebe5;
+  font:12.5px/1.6 var(--mono);
+  overflow-x:auto;
+  white-space:pre;
+}
+
+footer{
+  margin-top:34px;
+  padding-top:18px;
+  border-top:1px solid var(--line);
+  color:var(--dim);
+  font-size:12.5px;
+}
+footer p{margin:0}
+
+@media (max-width:680px){
+  .form-grid,.guide-grid,.dl-list{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<main>
+  <nav class="topbar" aria-label="頁面導覽">
+    <a class="back-link" href="../../">← si's tools</a>
+    <span class="unit-badge"><span class="dot" aria-hidden="true"></span><span>NO.02 // QINGCHUAN</span></span>
+  </nav>
+
+  <header class="hero">
+    <h1>輕傳<span class="en">QingChuan</span></h1>
+    <p class="lead">全平台免安裝快傳工具（≤ 100 MB）。手機與電腦開瀏覽器即可互傳檔案或文字，接收端唔使裝任何 App；內置跨網分片快傳與同區網 WebRTC 直連雙通道，零外部 CDN 依賴，內地網絡友善。</p>
+    <div class="chips" aria-hidden="true">
+      <span class="chip">接收免安裝</span>
+      <span class="chip">≤ 100 MB</span>
+      <span class="chip">跨網快傳</span>
+      <span class="chip">區網直連</span>
+      <span class="chip">免翻牆</span>
+    </div>
+  </header>
+
+  <div class="sections">
+    <section class="card" aria-labelledby="online-title">
+      <div class="card-head">
+        <h2 id="online-title">線上跨網版入口</h2>
+        <span class="card-kicker">CROSS-NETWORK</span>
+      </div>
+      <p class="card-desc">GitHub Pages 係純靜態網站，唔可以執行後端中繼；將本 repo 部署到免費容器平台（Northflank / Render / Koyeb）後，喺度貼上你嘅服務網址即可隨時跨網互傳或直接取件。</p>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="server-url">輕傳服務網址（HTTPS / HTTP）</label>
+          <input id="server-url" type="url" placeholder="https://your-qingchuan.onrender.com" autocomplete="url" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="pickup-code">6 位取件碼（選填）</label>
+          <input id="pickup-code" type="text" inputmode="numeric" maxlength="6" placeholder="482917" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="btn-open-home">開啟輕傳主頁</button>
+        <button type="button" class="btn btn-secondary" id="btn-open-pickup">前往取件</button>
+      </div>
+
+      <p class="notice" id="form-error" role="alert" hidden></p>
+      <p class="hint-note" id="url-status">網址只會儲存喺目前瀏覽器嘅 <code>localStorage</code>；你亦可以喺 <code>tools/qingchuan/index.html</code> 嘅 <code>DEFAULT_SERVER_URL</code> 寫入預設網址，全機通用。</p>
+
+      <details class="deploy-guide">
+        <summary>3 步驟免費部署到雲端（Northflank / Render）</summary>
+        <div class="guide-grid">
+          <div class="guide-box">
+            <h3>Northflank Sandbox（免綁卡、不休眠）</h3>
+            <ol>
+              <li>建立免費 Sandbox 專案 → 新增 Service。</li>
+              <li>連接 <code>SimonLO926/si-tools</code>。</li>
+              <li>Build 選 Dockerfile，路徑填 <code>tools/qingchuan/Dockerfile</code>，Context 填 <code>tools/qingchuan</code>，Port 填 <code>8080</code>。</li>
+            </ol>
+          </div>
+          <div class="guide-box">
+            <h3>Render Free（自動偵測 Blueprint）</h3>
+            <ol>
+              <li>登入 Render → <strong>New → Blueprint</strong>。</li>
+              <li>連接 <code>SimonLO926/si-tools</code>（會自動讀取根目錄 <code>render.yaml</code>）。</li>
+              <li>按 Apply 完成後，貼上 <code>https://*.onrender.com</code> 網址到上方即可。</li>
+            </ol>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="card" aria-labelledby="desktop-title">
+      <div class="card-head">
+        <h2 id="desktop-title">桌面免安裝版（同 Wi-Fi 秒用）</h2>
+        <span class="card-kicker">LOCAL LAN</span>
+      </div>
+      <p class="card-desc">如果你只需要喺同一個 Wi-Fi 入面傳畀手機或朋友，直接喺自己電腦雙擊啟動單一執行檔（約 6 MB），自動彈開瀏覽器同產生區網 QR Code。</p>
+
+      <div class="btn-row">
+        <a class="btn btn-primary" href="https://github.com/SimonLO926/si-tools/releases" target="_blank" rel="noreferrer">下載預編譯版本（Releases）↗</a>
+        <a class="btn btn-secondary" href="https://github.com/SimonLO926/si-tools/tree/main/tools/qingchuan" target="_blank" rel="noreferrer">檢視 Go 原始碼 ↗</a>
+      </div>
+
+      <div class="dl-list">
+        <div class="dl-item">
+          <strong>Windows（64 位元）</strong>
+          <span>雙擊 <code>.exe</code> 即可啟動；防火牆記得允許「私人網路」。</span>
+        </div>
+        <div class="dl-item">
+          <strong>Mac（M1–M4 / Intel）</strong>
+          <span>解壓對應晶片版本，右鍵「點我啟動-Mac.command」→ 打開。</span>
+        </div>
+        <div class="dl-item">
+          <strong>Docker / NAS</strong>
+          <span>一行指令部署於屋企電腦或 NAS，長開隨時同網滿速傳。</span>
+        </div>
+      </div>
+
+      <pre class="code-block">docker build -t qingchuan ./tools/qingchuan
+docker run -d --name qingchuan -p 8080:8080 -v qingchuan-data:/data qingchuan</pre>
+    </section>
+  </div>
+
+  <footer>
+    <p>輕傳採用單一 Go 靜態執行檔（零外部 CDN、零 Google 字型、內地可用 STUN）。本入口頁唔會收集任何資料或上傳檔案。</p>
+  </footer>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const DEFAULT_SERVER_URL = '';
+  const STORAGE_KEY = 'qingchuan_server_url';
+
+  const urlInput = document.getElementById('server-url');
+  const codeInput = document.getElementById('pickup-code');
+  const errEl = document.getElementById('form-error');
+
+  function showError(msg) {
+    errEl.textContent = msg;
+    errEl.hidden = !msg;
+  }
+
+  function normalizeServerUrl(raw) {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return null;
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch (_) {
+      return null;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  }
+
+  function readSavedUrl() {
+    try {
+      return localStorage.getItem(STORAGE_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function saveUrl(value) {
+    try {
+      localStorage.setItem(STORAGE_KEY, value);
+    } catch (_) {}
+  }
+
+  const initial = readSavedUrl() || DEFAULT_SERVER_URL;
+  if (initial) urlInput.value = initial;
+
+  function openTarget(withCode) {
+    showError('');
+    const base = normalizeServerUrl(urlInput.value);
+    if (!base) {
+      showError('請先輸入有效的輕傳服務網址（需以 https:// 或 http:// 開頭）。');
+      urlInput.focus();
+      return;
+    }
+    saveUrl(base);
+    if (!withCode) {
+      window.open(base + '/', '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const code = (codeInput.value || '').replace(/\D/g, '');
+    if (code.length !== 6) {
+      showError('請輸入 6 位數字取件碼。');
+      codeInput.focus();
+      return;
+    }
+    window.open(base + '/s/' + code, '_blank', 'noopener,noreferrer');
+  }
+
+  document.getElementById('btn-open-home').addEventListener('click', () => openTarget(false));
+  document.getElementById('btn-open-pickup').addEventListener('click', () => openTarget(true));
+  codeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      openTarget(true);
+    }
+  });
+})();
+</script>
+</body>
+</html>

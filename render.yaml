@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: qingchuan
+    runtime: docker
+    plan: free
+    rootDir: tools/qingchuan
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: MAX_FILE_BYTES
+        value: "104857600"
+      - key: MAX_TOTAL_BYTES
+        value: "419430400"
+      - key: DEFAULT_TTL_MINUTES
+        value: "10"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: STUN_SERVERS
+        value: stun:stun.qq.com:3478,stun:stun.miwifi.com:3478,stun:stun.chat.bilibili.com:3478

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>輕傳 — 全平台免安裝跨網快傳</title>
+  <meta name="description" content="全平台免安裝快傳工具，支援手機與電腦瀏覽器互傳 100MB 以內檔案與文字，提供跨網快傳與同區網直連雙通道，免翻牆零外部依賴。">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="brand-header">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4"/>
+          <path d="M7 9l5-5 5 5"/>
+          <path d="M5 18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1 class="brand-title">輕傳</h1>
+        <p class="brand-subtitle">接收端免安裝 · 跨網與同區網通用</p>
+      </div>
+    </header>
+
+    <main class="card" id="app-card">
+      <nav class="segmented-tabs" role="tablist" aria-label="功能切換">
+        <button type="button" class="tab-btn is-active" id="tab-send" role="tab" aria-selected="true" aria-controls="panel-send">傳送</button>
+        <button type="button" class="tab-btn" id="tab-receive" role="tab" aria-selected="false" aria-controls="panel-receive">接收</button>
+      </nav>
+
+      <!-- SEND PANEL -->
+      <section id="panel-send" class="panel" role="tabpanel" aria-labelledby="tab-send">
+        <div id="send-compose">
+          <div class="control-bar">
+            <div class="mini-switch" role="group" aria-label="傳輸內容類型">
+              <button type="button" class="mini-btn is-active" id="kind-file">傳檔案</button>
+              <button type="button" class="mini-btn" id="kind-text">傳文字</button>
+            </div>
+            <div class="mini-switch" role="group" aria-label="傳輸通道">
+              <button type="button" class="mini-btn is-active" id="mode-relay" title="手機傳完即可切去微信或鎖屏">跨網快傳</button>
+              <button type="button" class="mini-btn is-p2p" id="mode-p2p" title="同 Wi-Fi 點對點直傳，不佔伺服器空間">區網直連</button>
+            </div>
+          </div>
+
+          <p class="mode-hint" id="mode-hint">分片上傳後產生取件碼，傳完可放心鎖屏或切換 App，支援斷點續傳。</p>
+
+          <!-- File Dropzone -->
+          <div id="file-area">
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="點擊選擇檔案或拖曳檔案到此處">
+              <input type="file" id="file-input" class="visually-hidden" multiple>
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="12" y1="18" x2="12" y2="12"/>
+                  <polyline points="9 15 12 12 15 15"/>
+                </svg>
+              </div>
+              <p class="dropzone-primary">點擊選檔，或把檔案拖到這裡</p>
+              <p class="dropzone-secondary" id="file-limit-hint">上限 100 MB · 多檔自動打包 ZIP · 支援貼上截圖</p>
+            </div>
+            <ul class="file-list" id="file-list" hidden></ul>
+            <div class="file-summary" id="file-summary" hidden>
+              <span id="file-summary-text"></span>
+              <button type="button" class="link-btn" id="btn-clear-files">清空重選</button>
+            </div>
+          </div>
+
+          <!-- Text Input Area -->
+          <div id="text-area" hidden>
+            <label for="text-input" class="visually-hidden">要傳送的文字內容</label>
+            <textarea id="text-input" class="text-input" rows="6" placeholder="貼上文字、連結、驗證碼或筆記內容…"></textarea>
+            <div class="text-meta">
+              <span id="text-count">0 字元</span>
+              <button type="button" class="link-btn" id="btn-clear-text">清除</button>
+            </div>
+          </div>
+
+          <!-- Compact Advanced Options -->
+          <div class="adv-wrap">
+            <button type="button" class="adv-toggle" id="adv-toggle" aria-expanded="false" aria-controls="adv-panel">
+              <span>進階設定（有效期、閱後即焚、密碼）</span>
+              <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div class="adv-panel" id="adv-panel" hidden>
+              <div class="adv-grid">
+                <div class="field">
+                  <label for="ttl-select" class="field-label">有效期</label>
+                  <select id="ttl-select" class="field-control">
+                    <option value="5">5 分鐘</option>
+                    <option value="10" selected>10 分鐘</option>
+                    <option value="30">30 分鐘</option>
+                    <option value="60">60 分鐘</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pin-input" class="field-label">取件密碼（選填）</label>
+                  <input type="text" id="pin-input" class="field-control mono" maxlength="12" autocomplete="off" inputmode="text" placeholder="4–12 位">
+                </div>
+              </div>
+              <label class="toggle-row" id="burn-row">
+                <input type="checkbox" id="burn-toggle">
+                <span class="toggle-label">閱後即焚（下載或讀取 1 次後立即銷毀）</span>
+              </label>
+            </div>
+          </div>
+
+          <p class="inline-error" id="send-error" role="alert" hidden></p>
+
+          <button type="button" class="btn-primary" id="btn-send">產生取件碼</button>
+        </div>
+
+        <!-- Upload Progress -->
+        <div id="upload-progress" class="progress-panel" hidden>
+          <div class="progress-head">
+            <span id="progress-title">正在上傳…</span>
+            <span class="mono" id="progress-percent">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+            <div class="progress-fill" id="progress-bar"></div>
+          </div>
+          <p class="progress-meta" id="progress-meta">準備中…</p>
+          <button type="button" class="btn-ghost" id="btn-cancel-upload">取消上傳</button>
+        </div>
+
+        <!-- Share Ticket (Relay & P2P) -->
+        <div id="share-ticket" class="ticket" hidden>
+          <div class="ticket-badge-row">
+            <span class="channel-tag" id="ticket-channel-tag">跨網快傳</span>
+            <span class="ticket-countdown mono" id="ticket-countdown">剩餘 10:00</span>
+          </div>
+
+          <div class="ticket-code-wrap">
+            <p class="ticket-code-label">6 位取件碼</p>
+            <div class="ticket-code mono" id="ticket-code" aria-live="polite">000000</div>
+            <p class="ticket-file-info" id="ticket-file-info"></p>
+          </div>
+
+          <div class="qr-box">
+            <img id="ticket-qr" alt="掃描二維碼即可接收" width="188" height="188">
+          </div>
+
+          <div class="lan-selector" id="lan-selector" hidden>
+            <label for="lan-select" class="field-label">同區網 QR 地址</label>
+            <select id="lan-select" class="field-control"></select>
+          </div>
+
+          <div class="p2p-status" id="p2p-sender-status" hidden>
+            <p id="p2p-sender-text">等待接收端掃碼或輸入取件碼…（請勿關閉此頁）</p>
+            <div class="progress-track" id="p2p-send-track" hidden>
+              <div class="progress-fill is-p2p" id="p2p-send-bar"></div>
+            </div>
+            <button type="button" class="btn-fallback" id="btn-p2p-fallback" hidden>連線太慢？一鍵改用跨網快傳</button>
+          </div>
+
+          <div class="ticket-actions">
+            <button type="button" class="btn-secondary" id="btn-copy-code">複製取件碼</button>
+            <button type="button" class="btn-secondary" id="btn-copy-link">複製連結</button>
+            <button type="button" class="btn-secondary" id="btn-native-share" hidden>分享</button>
+          </div>
+
+          <div class="ticket-footer">
+            <button type="button" class="link-btn is-danger" id="btn-destroy">立即銷毀</button>
+            <button type="button" class="link-btn" id="btn-new-send">再傳一次</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RECEIVE PANEL -->
+      <section id="panel-receive" class="panel" role="tabpanel" aria-labelledby="tab-receive" hidden>
+        <div id="wechat-banner" class="notice-banner" hidden>
+          偵測到微信內建瀏覽器。圖片可直接長按儲存；壓縮檔與其他檔案建議點右上角「…」選擇「在瀏覽器中打開」再下載。
+        </div>
+
+        <form id="lookup-form" class="lookup-form" autocomplete="off">
+          <label for="code-input" class="field-label">輸入 6 位取件碼，或貼上分享連結</label>
+          <div class="lookup-row">
+            <input type="text" id="code-input" class="code-input mono" inputmode="numeric" placeholder="000000" aria-label="6 位取件碼">
+            <button type="submit" class="btn-primary btn-lookup" id="btn-lookup">接收</button>
+          </div>
+        </form>
+
+        <p class="inline-error" id="receive-error" role="alert" hidden></p>
+
+        <!-- PIN Verification -->
+        <form id="pin-prompt" class="sub-panel" hidden autocomplete="off">
+          <p class="sub-title">此內容設有取件密碼</p>
+          <p class="sub-desc">輸入正確密碼後即可解鎖（連續錯誤 5 次將自動銷毀）。</p>
+          <div class="lookup-row">
+            <input type="password" id="pin-verify-input" class="field-control mono" maxlength="12" placeholder="輸入取件密碼" aria-label="取件密碼">
+            <button type="submit" class="btn-primary btn-lookup" id="btn-verify-pin">解鎖</button>
+          </div>
+        </form>
+
+        <!-- Relay Receive Card -->
+        <div id="relay-card" class="sub-panel" hidden>
+          <div class="ticket-badge-row">
+            <span class="channel-tag" id="recv-channel-tag">跨網快傳</span>
+            <span class="meta-flag" id="recv-burn-flag" hidden>閱後即焚</span>
+          </div>
+
+          <!-- File result -->
+          <div id="relay-file-view" hidden>
+            <h2 class="recv-name" id="recv-file-name"></h2>
+            <p class="recv-meta" id="recv-file-meta"></p>
+            <div class="preview-wrap" id="preview-wrap" hidden>
+              <img id="preview-image" alt="圖片預覽">
+              <p class="preview-hint">微信內可長按上方圖片儲存</p>
+            </div>
+            <a id="btn-download" class="btn-primary btn-link" href="#" download>下載檔案</a>
+            <p class="sub-desc burn-note" id="recv-burn-note" hidden>下載完成後，伺服器會立即刪除檔案。</p>
+          </div>
+
+          <!-- Text result -->
+          <div id="relay-text-view" hidden>
+            <pre class="text-preview" id="recv-text-content"></pre>
+            <button type="button" class="btn-primary" id="btn-copy-text">複製全部文字</button>
+          </div>
+        </div>
+
+        <!-- P2P Receive Card -->
+        <div id="p2p-receive-card" class="sub-panel" hidden>
+          <div class="ticket-badge-row">
+            <span class="channel-tag is-p2p">區網直連</span>
+            <span class="ticket-countdown mono" id="p2p-recv-state">連線中</span>
+          </div>
+          <p class="recv-meta" id="p2p-recv-status">正在與傳送端建立點對點通道…</p>
+          <div class="progress-track" id="p2p-recv-track" hidden>
+            <div class="progress-fill is-p2p" id="p2p-recv-bar"></div>
+          </div>
+          <ul class="file-list" id="p2p-recv-files" hidden></ul>
+          <div id="p2p-recv-text-wrap" hidden>
+            <pre class="text-preview" id="p2p-recv-text"></pre>
+            <button type="button" class="btn-primary" id="btn-p2p-copy-text">複製全部文字</button>
+          </div>
+          <button type="button" class="btn-fallback" id="btn-p2p-recv-fallback" hidden>直連較慢？通知傳送端改用跨網快傳</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>零追蹤 · 到期自動清除 · 全站無外部資源依賴</p>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
