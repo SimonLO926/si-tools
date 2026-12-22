@@ -1,9 +1,9 @@
 services:
   - type: web
-    name: qingchuan
+    name: lightsend
     runtime: docker
     plan: free
-    rootDir: tools/qingchuan
+    rootDir: tools/lightsend
     healthCheckPath: /healthz
     envVars:
       - key: DATA_DIR
