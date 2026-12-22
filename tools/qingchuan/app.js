@@ -1,4 +1,21 @@
-import { encodeSignal, decodeSignal, extractSignalToken } from './p2p-codec.mjs';
+import {
+  encodeSignal,
+  decodeSignal,
+  extractSignalToken,
+  computeSafetyCode,
+} from './p2p-codec.mjs';
+import {
+  generateRoomCode,
+  normalizeRoomCode,
+  formatRoomCode,
+  generateQrSecret,
+  generateId,
+  parseQuickLink,
+  deriveQrChannel,
+  deriveCodeChannel,
+  deriveCodeChannels,
+  MultiBrokerHub,
+} from './signal-hub.mjs';
 
 const STUN_SERVERS = [
   'stun:stun.qq.com:3478',
@@ -11,16 +28,26 @@ const HIGH_WATER_MARK = 1024 * 1024;
 const LOW_WATER_MARK = 256 * 1024;
 const SAFE_PREVIEW_MIMES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const HOST_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const JOIN_HELLO_INTERVAL_MS = 1500;
+const JOIN_MAX_HELLOS = 12;
 
 const $ = (id) => document.getElementById(id);
 const isWeChat = /MicroMessenger/i.test(navigator.userAgent || '');
 
 const state = {
+  mode: 'quick', // 'quick' | 'offline'
+  quickTab: 'host', // 'host' | 'join'
   preFiles: [],
   pc: null,
   dc: null,
   role: '', // 'sender' | 'receiver'
   connected: false,
+  signalHub: null,
+  sessionSeq: 0,
+  idleTimer: null,
+  helloTimer: null,
+  retryTimer: null,
   sendQueue: Promise.resolve(),
   rxFile: null,
   rxChunks: [],
@@ -29,7 +56,7 @@ const state = {
   scanner: {
     stream: null,
     rafId: 0,
-    expectedKind: '',
+    expectedKind: '', // 'r' | 'o' | 'a'
     active: false,
   },
   toastTimer: null,
@@ -49,6 +76,16 @@ function setPairError(msg) {
   const el = $('pair-error');
   el.textContent = msg;
   el.hidden = !msg;
+}
+
+function setStatusPill(dotId, textId, msg, tone = 'ok') {
+  const dot = $(dotId);
+  const text = $(textId);
+  if (dot) {
+    dot.classList.toggle('is-wait', tone === 'wait');
+    dot.classList.toggle('is-error', tone === 'error');
+  }
+  if (text) text.textContent = msg;
 }
 
 function formatBytes(bytes) {
@@ -136,7 +173,97 @@ function renderQRSvg(container, text) {
   container.appendChild(svg);
 }
 
-function setTab(which) {
+/* ================= TIMERS & SIGNALING CLEANUP ================= */
+
+function clearSignalTimers() {
+  if (state.idleTimer) {
+    clearTimeout(state.idleTimer);
+    state.idleTimer = null;
+  }
+  if (state.helloTimer) {
+    clearInterval(state.helloTimer);
+    state.helloTimer = null;
+  }
+  if (state.retryTimer) {
+    clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+  }
+}
+
+function closeSignalHub() {
+  clearSignalTimers();
+  if (state.signalHub) {
+    try { state.signalHub.close(); } catch {}
+    state.signalHub = null;
+  }
+}
+
+function closePeer() {
+  stopScanner();
+  if (state.dc) {
+    try { state.dc.close(); } catch {}
+    state.dc = null;
+  }
+  if (state.pc) {
+    try { state.pc.close(); } catch {}
+    state.pc = null;
+  }
+  state.connected = false;
+  state.rxFile = null;
+  state.rxChunks = [];
+  state.rxBytes = 0;
+}
+
+function resetPairingSession() {
+  state.sessionSeq += 1;
+  closeSignalHub();
+  closePeer();
+  $('btn-join-room').disabled = false;
+  $('join-status-pill').hidden = true;
+}
+
+/* ================= MODE & TAB SWITCHING ================= */
+
+function setMode(mode) {
+  state.mode = mode === 'offline' ? 'offline' : 'quick';
+  const isQuick = state.mode === 'quick';
+  $('mode-quick').hidden = !isQuick;
+  $('mode-offline').hidden = isQuick;
+  setPairError('');
+  stopScanner();
+  resetPairingSession();
+
+  if (isQuick) {
+    if (state.quickTab === 'host') {
+      startQuickHost();
+    }
+  } else {
+    $('offer-stage').hidden = true;
+    $('answer-stage').hidden = true;
+  }
+}
+
+function setQuickTab(which, opts = {}) {
+  state.quickTab = which === 'join' ? 'join' : 'host';
+  const isHost = state.quickTab === 'host';
+  $('tab-quick-host').classList.toggle('is-active', isHost);
+  $('tab-quick-host').setAttribute('aria-selected', String(isHost));
+  $('pane-quick-host').hidden = !isHost;
+
+  $('tab-quick-join').classList.toggle('is-active', !isHost);
+  $('tab-quick-join').setAttribute('aria-selected', String(!isHost));
+  $('pane-quick-join').hidden = isHost;
+
+  setPairError('');
+  stopScanner();
+  resetPairingSession();
+
+  if (isHost && opts.autoStart !== false && state.mode === 'quick' && !state.connected) {
+    startQuickHost();
+  }
+}
+
+function setOfflineTab(which) {
   const isSend = which === 'send';
   $('tab-send').classList.toggle('is-active', isSend);
   $('tab-send').setAttribute('aria-selected', String(isSend));
@@ -148,6 +275,8 @@ function setTab(which) {
   setPairError('');
   stopScanner();
 }
+
+/* ================= PRE-STAGE FILES ================= */
 
 function renderPreFiles() {
   const list = $('file-list');
@@ -197,25 +326,12 @@ function addPreFiles(fileList) {
     state.preFiles.push(f);
   }
   renderPreFiles();
+  if (state.preFiles.length > 0) {
+    $('prestage-details').open = true;
+  }
 }
 
 /* ================= WEBRTC PEER & ICE ================= */
-
-function closePeer() {
-  stopScanner();
-  if (state.dc) {
-    try { state.dc.close(); } catch {}
-    state.dc = null;
-  }
-  if (state.pc) {
-    try { state.pc.close(); } catch {}
-    state.pc = null;
-  }
-  state.connected = false;
-  state.rxFile = null;
-  state.rxChunks = [];
-  state.rxBytes = 0;
-}
 
 function createPeerConnection() {
   closePeer();
@@ -227,17 +343,27 @@ function createPeerConnection() {
     if (pc !== state.pc) return;
     if (pc.connectionState === 'connected') {
       updateConnectionBadge(pc);
+      updateSafetyBadge(pc);
     } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
       if (state.connected) {
         showToast('直連已斷開');
         returnToPairing();
+      } else if (pc.connectionState === 'failed' && state.mode === 'quick') {
+        setPairError('WebRTC 直連建立失敗，可能受限於嚴格防火牆；請重試或使用本機單檔版。');
+        $('btn-join-room').disabled = false;
+        $('join-status-pill').hidden = true;
+        setStatusPill('host-status-dot', 'host-status-text', '連線失敗，請點「換一組」重試', 'error');
       }
     }
   });
   return pc;
 }
 
-function waitForICE(pc) {
+function waitForICE(pc, opts = {}) {
+  const fast = Boolean(opts.fast);
+  const settleAfterCandMs = fast ? 700 : 2500;
+  const maxWaitMs = fast ? 2500 : 4000;
+
   return new Promise((resolve) => {
     if (pc.iceGatheringState === 'complete') {
       resolve();
@@ -245,7 +371,7 @@ function waitForICE(pc) {
     }
     let finished = false;
     let hostTimer = null;
-    const absTimer = setTimeout(finish, 4000);
+    const absTimer = setTimeout(finish, maxWaitMs);
 
     function finish() {
       if (finished) return;
@@ -262,9 +388,10 @@ function waitForICE(pc) {
         finish();
         return;
       }
-      if (!hostTimer && ev.candidate.candidate && ev.candidate.candidate.includes(' typ host')) {
-        // On offline LANs STUN may time out; settle promptly after local host candidates arrive.
-        hostTimer = setTimeout(finish, 2500);
+      const candStr = ev.candidate.candidate || '';
+      const goodCand = candStr.includes(' typ host') || (fast && candStr.includes(' typ srflx'));
+      if (!hostTimer && goodCand) {
+        hostTimer = setTimeout(finish, settleAfterCandMs);
       }
     }
 
@@ -302,6 +429,21 @@ async function updateConnectionBadge(pc) {
   }
 }
 
+async function updateSafetyBadge(pc) {
+  const badge = $('safety-badge');
+  try {
+    const localSdp = pc.localDescription ? pc.localDescription.sdp : '';
+    const remoteSdp = pc.remoteDescription ? pc.remoteDescription.sdp : '';
+    const sas = await computeSafetyCode(localSdp, remoteSdp);
+    if (sas) {
+      badge.textContent = `安全碼 ${sas}`;
+      badge.hidden = false;
+    }
+  } catch {
+    badge.hidden = true;
+  }
+}
+
 function attachDataChannel(dc) {
   dc.binaryType = 'arraybuffer';
   dc.bufferedAmountLowThreshold = LOW_WATER_MARK;
@@ -310,14 +452,19 @@ function attachDataChannel(dc) {
   dc.addEventListener('open', () => {
     if (dc !== state.dc) return;
     state.connected = true;
+    closeSignalHub();
     stopScanner();
+    $('btn-join-room').disabled = false;
+    $('join-status-pill').hidden = true;
     $('view-pair').hidden = true;
     $('view-connected').hidden = false;
     setPairError('');
-    if (state.pc) updateConnectionBadge(state.pc);
+    if (state.pc) {
+      updateConnectionBadge(state.pc);
+      updateSafetyBadge(state.pc);
+    }
     showToast('已建立端對端加密直連');
 
-    // Auto-send anything staged before pairing.
     if (state.role === 'sender') {
       const stagedText = $('pre-text-input').value;
       if (stagedText.trim()) {
@@ -345,7 +492,7 @@ function attachDataChannel(dc) {
 }
 
 function returnToPairing() {
-  closePeer();
+  resetPairingSession();
   $('view-connected').hidden = true;
   $('view-pair').hidden = false;
   $('offer-stage').hidden = true;
@@ -354,13 +501,329 @@ function returnToPairing() {
   $('answer-input').value = '';
   $('invite-input').value = '';
   $('conn-badge').textContent = '點對點直連';
+  $('safety-badge').hidden = true;
+  $('safety-badge').textContent = '安全碼 ----';
   for (const u of state.objectUrls) URL.revokeObjectURL(u);
   state.objectUrls = [];
   $('transfer-feed').textContent = '';
   $('feed-empty').hidden = false;
+  setPairError('');
+
+  if (state.mode === 'quick' && state.quickTab === 'host') {
+    startQuickHost();
+  }
 }
 
-/* ================= OFFER / ANSWER FLOW ================= */
+/* ================= QUICK CONNECT (6-CHAR ALPHANUMERIC & 1-SCAN QR) ================= */
+
+function buildQuickUrl(code, secret) {
+  const base = window.location.origin + window.location.pathname;
+  return `${base}#r=${code}.${secret}`;
+}
+
+async function startQuickHost() {
+  resetPairingSession();
+  const seq = state.sessionSeq;
+  setPairError('');
+  state.role = 'sender';
+
+  if (typeof RTCPeerConnection !== 'function') {
+    setPairError('此瀏覽器不支援 WebRTC，請改用新版 Chrome / Safari / Firefox。');
+    setStatusPill('host-status-dot', 'host-status-text', '瀏覽器不支援 WebRTC', 'error');
+    return;
+  }
+
+  const code = generateRoomCode();
+  const secret = generateQrSecret();
+  const hostId = generateId(8);
+  const formatted = formatRoomCode(code);
+  const roomUrl = buildQuickUrl(code, secret);
+
+  const codeBtn = $('room-code-display');
+  codeBtn.textContent = formatted;
+  codeBtn.dataset.code = formatted;
+  codeBtn.dataset.roomUrl = roomUrl;
+  $('btn-copy-room-code').dataset.code = formatted;
+  $('btn-copy-room-link').dataset.roomUrl = roomUrl;
+  $('btn-share-room').hidden = !navigator.share;
+
+  try {
+    renderQRSvg($('quick-qr'), roomUrl);
+  } catch (err) {
+    setPairError(err.message || 'QR 產生失敗');
+  }
+
+  setStatusPill('host-status-dot', 'host-status-text', '正在連接配對節點…', 'wait');
+
+  const session = {
+    peerId: hostId,
+    lockedPeerId: '',
+    replyChannel: null,
+    offerPayload: null,
+    answerHandled: false,
+  };
+
+  state.idleTimer = setTimeout(() => {
+    if (seq !== state.sessionSeq || state.connected || session.lockedPeerId) return;
+    closeSignalHub();
+    setStatusPill('host-status-dot', 'host-status-text', '配對碼已逾時，請點「換一組」重新開始', 'error');
+  }, HOST_IDLE_TIMEOUT_MS);
+
+  let qrChannel;
+  let codeChannels;
+  try {
+    [qrChannel, codeChannels] = await Promise.all([
+      deriveQrChannel(code, secret),
+      deriveCodeChannels(code),
+    ]);
+  } catch (err) {
+    if (seq !== state.sessionSeq) return;
+    setPairError(err.message || '初始化加密金鑰失敗');
+    return;
+  }
+  if (seq !== state.sessionSeq) return;
+
+  const hub = new MultiBrokerHub({
+    channels: [qrChannel, ...codeChannels],
+    onStatus: ({ readyCount, failedCount, totalCount, closed }) => {
+      if (closed || seq !== state.sessionSeq || state.connected) return;
+      if (session.lockedPeerId) return;
+      if (readyCount > 0) {
+        setStatusPill('host-status-dot', 'host-status-text', `等待對方加入（${readyCount}/${totalCount} 節點就緒）`, 'ok');
+        setPairError('');
+      } else if (failedCount >= totalCount) {
+        setStatusPill('host-status-dot', 'host-status-text', '無法連接配對節點', 'error');
+        setPairError('無法連接免費公共配對節點，請檢查網絡或切換下方「純離線手動配對」。');
+      }
+    },
+    onEnvelope: async (msg, channel) => {
+      if (seq !== state.sessionSeq || state.connected) return;
+
+      if (msg.t === 'hello' && typeof msg.from === 'string' && msg.from) {
+        if (session.lockedPeerId) {
+          if (msg.from === session.lockedPeerId && session.offerPayload && session.replyChannel) {
+            hub.publish(session.replyChannel, session.offerPayload);
+          }
+          return;
+        }
+        session.lockedPeerId = msg.from;
+        session.replyChannel = channel;
+        clearTimeout(state.idleTimer);
+        state.idleTimer = null;
+        setStatusPill('host-status-dot', 'host-status-text', '對方已加入，正在建立加密直連…', 'wait');
+
+        try {
+          const pc = createPeerConnection();
+          const dc = pc.createDataChannel('qingchuan', { ordered: true });
+          attachDataChannel(dc);
+
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await waitForICE(pc, { fast: true });
+          if (seq !== state.sessionSeq || pc !== state.pc || !pc.localDescription) return;
+
+          const offerTok = await encodeSignal('offer', pc.localDescription.sdp);
+          if (seq !== state.sessionSeq) return;
+          session.offerPayload = {
+            t: 'offer',
+            from: session.peerId,
+            to: session.lockedPeerId,
+            s: offerTok,
+          };
+          await hub.publish(channel, session.offerPayload);
+
+          state.retryTimer = setTimeout(() => {
+            if (seq !== state.sessionSeq || state.connected || session.answerHandled) return;
+            hub.publish(channel, session.offerPayload);
+          }, 2000);
+        } catch (err) {
+          if (seq !== state.sessionSeq) return;
+          setPairError(err.message || '建立直連邀請失敗，請點「換一組」重試。');
+          setStatusPill('host-status-dot', 'host-status-text', '握手失敗，請重試', 'error');
+        }
+        return;
+      }
+
+      if (
+        msg.t === 'answer' &&
+        session.lockedPeerId &&
+        msg.from === session.lockedPeerId &&
+        msg.to === session.peerId &&
+        typeof msg.s === 'string' &&
+        !session.answerHandled
+      ) {
+        session.answerHandled = true;
+        if (state.retryTimer) {
+          clearTimeout(state.retryTimer);
+          state.retryTimer = null;
+        }
+        try {
+          if (!state.pc) return;
+          const desc = await decodeSignal(msg.s);
+          if (seq !== state.sessionSeq || desc.type !== 'answer' || !state.pc) return;
+          await state.pc.setRemoteDescription(new RTCSessionDescription(desc));
+          setStatusPill('host-status-dot', 'host-status-text', '正在完成 DTLS 加密握手…', 'wait');
+        } catch (err) {
+          if (seq !== state.sessionSeq) return;
+          session.answerHandled = false;
+          setPairError(err.message || '套用對方配對資訊失敗，請點「換一組」重試。');
+        }
+      }
+    },
+  });
+  state.signalHub = hub;
+}
+
+async function startQuickJoin({ code, secret }) {
+  const normCode = normalizeRoomCode(code);
+  if (!normCode) {
+    setPairError('請輸入有效的 6 位英數配對碼（不含 0/O/1/I/L）。');
+    return;
+  }
+
+  resetPairingSession();
+  const seq = state.sessionSeq;
+  setPairError('');
+  state.role = 'receiver';
+
+  if (typeof RTCPeerConnection !== 'function') {
+    setPairError('此瀏覽器不支援 WebRTC，請改用新版 Chrome / Safari / Firefox。');
+    return;
+  }
+
+  $('btn-join-room').disabled = true;
+  $('join-status-pill').hidden = false;
+  setStatusPill('join-status-dot', 'join-status-text', `正在連線至 ${formatRoomCode(normCode)}…`, 'wait');
+
+  let channel;
+  try {
+    channel = secret ? await deriveQrChannel(normCode, secret) : await deriveCodeChannel(normCode);
+  } catch (err) {
+    if (seq !== state.sessionSeq) return;
+    $('btn-join-room').disabled = false;
+    $('join-status-pill').hidden = true;
+    setPairError(err.message || '配對碼無效');
+    return;
+  }
+  if (seq !== state.sessionSeq) return;
+
+  const joinerId = generateId(8);
+  const session = {
+    peerId: joinerId,
+    offerHandled: false,
+    answerPayload: null,
+  };
+
+  const hub = new MultiBrokerHub({
+    channels: [channel],
+    onStatus: ({ readyCount, failedCount, totalCount, closed }) => {
+      if (closed || seq !== state.sessionSeq || state.connected) return;
+      if (readyCount === 0 && failedCount >= totalCount) {
+        setStatusPill('join-status-dot', 'join-status-text', '無法連接配對節點', 'error');
+      }
+    },
+    onEnvelope: async (msg, ch) => {
+      if (seq !== state.sessionSeq || state.connected) return;
+      if (msg.t !== 'offer' || msg.to !== session.peerId || typeof msg.s !== 'string') return;
+
+      if (state.helloTimer) {
+        clearInterval(state.helloTimer);
+        state.helloTimer = null;
+      }
+
+      if (session.offerHandled) {
+        if (session.answerPayload) {
+          hub.publish(ch, session.answerPayload);
+        }
+        return;
+      }
+      session.offerHandled = true;
+      setStatusPill('join-status-dot', 'join-status-text', '已找到對方，正在建立加密直連…', 'wait');
+
+      try {
+        const offerDesc = await decodeSignal(msg.s);
+        if (seq !== state.sessionSeq || offerDesc.type !== 'offer') return;
+
+        const pc = createPeerConnection();
+        pc.addEventListener('datachannel', (ev) => {
+          if (pc !== state.pc) return;
+          attachDataChannel(ev.channel);
+        });
+
+        await pc.setRemoteDescription(new RTCSessionDescription(offerDesc));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await waitForICE(pc, { fast: true });
+        if (seq !== state.sessionSeq || pc !== state.pc || !pc.localDescription) return;
+
+        const ansTok = await encodeSignal('answer', pc.localDescription.sdp);
+        if (seq !== state.sessionSeq) return;
+        session.answerPayload = {
+          t: 'answer',
+          from: session.peerId,
+          to: msg.from || '',
+          s: ansTok,
+        };
+        await hub.publish(ch, session.answerPayload);
+        setStatusPill('join-status-dot', 'join-status-text', '正在完成 DTLS 加密握手…', 'wait');
+
+        state.retryTimer = setTimeout(() => {
+          if (seq !== state.sessionSeq || state.connected) return;
+          hub.publish(ch, session.answerPayload);
+        }, 2000);
+      } catch (err) {
+        if (seq !== state.sessionSeq) return;
+        session.offerHandled = false;
+        $('btn-join-room').disabled = false;
+        setStatusPill('join-status-dot', 'join-status-text', '握手失敗，請重試', 'error');
+        setPairError(err.message || '建立加密直連失敗，請重試。');
+      }
+    },
+  });
+  state.signalHub = hub;
+
+  try {
+    await hub.waitReady(7000);
+  } catch {
+    if (seq !== state.sessionSeq) return;
+    closeSignalHub();
+    $('btn-join-room').disabled = false;
+    $('join-status-pill').hidden = true;
+    setPairError('無法連接免費公共配對節點，請檢查網絡或切換下方「純離線手動配對」。');
+    return;
+  }
+  if (seq !== state.sessionSeq || state.connected) return;
+
+  setStatusPill('join-status-dot', 'join-status-text', `已連上節點，正在呼叫 ${formatRoomCode(normCode)}…`, 'wait');
+
+  let attempts = 0;
+  const sendHello = () => {
+    if (seq !== state.sessionSeq || state.connected || session.offerHandled) {
+      if (state.helloTimer) {
+        clearInterval(state.helloTimer);
+        state.helloTimer = null;
+      }
+      return;
+    }
+    attempts += 1;
+    hub.publish(channel, { t: 'hello', from: session.peerId });
+    if (attempts >= JOIN_MAX_HELLOS) {
+      clearInterval(state.helloTimer);
+      state.helloTimer = null;
+      setTimeout(() => {
+        if (seq !== state.sessionSeq || state.connected || session.offerHandled) return;
+        closeSignalHub();
+        $('btn-join-room').disabled = false;
+        $('join-status-pill').hidden = true;
+        setPairError('找不到配對碼或已逾時，請確認雙方配對碼一致且發起端保持畫面開啟。');
+      }, 2000);
+    }
+  };
+  sendHello();
+  state.helloTimer = setInterval(sendHello, JOIN_HELLO_INTERVAL_MS);
+}
+
+/* ================= OFFLINE OFFER / ANSWER FLOW (COMPACT c2.) ================= */
 
 function buildInviteUrl(token) {
   const base = window.location.origin + window.location.pathname;
@@ -386,7 +849,7 @@ async function handleCreateOffer() {
     await waitForICE(pc);
 
     if (pc !== state.pc || !pc.localDescription) return;
-    const token = await encodeSignal('offer', pc.localDescription.sdp);
+    const token = await encodeSignal('offer', pc.localDescription.sdp, { compact: true });
     const inviteUrl = buildInviteUrl(token);
 
     renderQRSvg($('offer-qr'), inviteUrl);
@@ -411,7 +874,7 @@ async function handleAcceptAnswer(rawInput) {
   }
   const token = extractSignalToken(rawInput, 'a');
   if (!token) {
-    setPairError('無法辨識確認碼，請確認已完整複製對方嘅 a:z1... 確認碼或對準確認 QR。');
+    setPairError('無法辨識確認碼，請確認已完整複製對方嘅 a:c2... 或 a:z1... 確認碼。');
     return;
   }
   const btn = $('btn-accept-answer');
@@ -435,7 +898,7 @@ async function createAnswerFromRaw(rawInput) {
   setPairError('');
   const token = extractSignalToken(rawInput, 'o');
   if (!token) {
-    setPairError('無法辨識邀請連結或邀請碼，請確認已完整貼上 #o=z1... 連結或掃描邀請 QR。');
+    setPairError('無法辨識邀請連結或邀請碼，請確認已完整貼上 #o=c2... 或 #o=z1... 連結。');
     return;
   }
 
@@ -464,7 +927,7 @@ async function createAnswerFromRaw(rawInput) {
     await waitForICE(pc);
 
     if (pc !== state.pc || !pc.localDescription) return;
-    const ansToken = await encodeSignal('answer', pc.localDescription.sdp);
+    const ansToken = await encodeSignal('answer', pc.localDescription.sdp, { compact: true });
     const ansCode = `a:${ansToken}`;
 
     renderQRSvg($('answer-qr'), ansCode);
@@ -505,11 +968,11 @@ async function startScanner(expectedKind) {
   setPairError('');
 
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-    setPairError('目前瀏覽器或環境唔支援開啟鏡頭（需要 HTTPS 或 localhost），請直接複製貼上文字碼配對。');
+    setPairError('目前瀏覽器或環境唔支援開啟鏡頭（需要 HTTPS 或 localhost），請直接輸入 6 位配對碼或貼上文字碼。');
     return;
   }
   if (typeof window.jsQR !== 'function') {
-    setPairError('QR 解碼模組未載入，請直接複製貼上文字碼配對。');
+    setPairError('QR 解碼模組未載入，請直接輸入 6 位配對碼或貼上文字碼。');
     return;
   }
 
@@ -520,7 +983,7 @@ async function startScanner(expectedKind) {
       audio: false,
     });
   } catch {
-    setPairError('無法開啟相機（可能未授權或裝置冇鏡頭），請直接貼上文字碼配對。');
+    setPairError('無法開啟相機（可能未授權或裝置冇鏡頭），請直接輸入 6 位配對碼或貼上文字碼。');
     return;
   }
 
@@ -528,7 +991,13 @@ async function startScanner(expectedKind) {
   state.scanner.expectedKind = expectedKind;
   state.scanner.active = true;
 
-  $('scanner-title').textContent = expectedKind === 'a' ? '對準對方嘅「確認 QR Code」' : '對準傳送端嘅「邀請 QR Code」';
+  if (expectedKind === 'r') {
+    $('scanner-title').textContent = '對準對方嘅「一掃即連 QR Code」';
+  } else if (expectedKind === 'a') {
+    $('scanner-title').textContent = '對準對方嘅「確認 QR Code」';
+  } else {
+    $('scanner-title').textContent = '對準傳送端嘅「離線邀請 QR Code」';
+  }
   $('scanner-box').hidden = false;
 
   const video = $('scanner-video');
@@ -549,17 +1018,27 @@ async function startScanner(expectedKind) {
       const img = ctx.getImageData(0, 0, w, h);
       const code = window.jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' });
       if (code && code.data) {
-        const token = extractSignalToken(code.data, expectedKind);
-        if (token) {
-          stopScanner();
-          if (expectedKind === 'a') {
-            $('answer-input').value = `a:${token}`;
-            handleAcceptAnswer(`a:${token}`);
-          } else {
-            $('invite-input').value = code.data;
-            createAnswerFromRaw(code.data);
+        if (expectedKind === 'r') {
+          const parsed = parseQuickLink(code.data);
+          if (parsed && (code.data.includes('#r=') || code.data.trim().length <= 8)) {
+            stopScanner();
+            $('join-code-input').value = formatRoomCode(parsed.code);
+            startQuickJoin(parsed);
+            return;
           }
-          return;
+        } else {
+          const token = extractSignalToken(code.data, expectedKind);
+          if (token) {
+            stopScanner();
+            if (expectedKind === 'a') {
+              $('answer-input').value = `a:${token}`;
+              handleAcceptAnswer(`a:${token}`);
+            } else {
+              $('invite-input').value = code.data;
+              createAnswerFromRaw(code.data);
+            }
+            return;
+          }
         }
       }
     }
@@ -799,9 +1278,69 @@ function bindDropzone(zoneId, inputId, handler) {
   });
 }
 
+function submitJoinInput() {
+  const raw = $('join-code-input').value;
+  const parsed = parseQuickLink(raw);
+  if (!parsed) {
+    setPairError('請輸入有效的 6 位英數配對碼（不含 0/O/1/I/L）或完整 #r= 連結。');
+    $('join-code-input').focus();
+    return;
+  }
+  $('join-code-input').value = formatRoomCode(parsed.code);
+  startQuickJoin(parsed);
+}
+
 function bindEvents() {
-  $('tab-send').addEventListener('click', () => setTab('send'));
-  $('tab-recv').addEventListener('click', () => setTab('recv'));
+  // Quick mode tabs
+  $('tab-quick-host').addEventListener('click', () => setQuickTab('host'));
+  $('tab-quick-join').addEventListener('click', () => setQuickTab('join'));
+  $('btn-switch-offline').addEventListener('click', () => setMode('offline'));
+  $('btn-back-quick').addEventListener('click', () => setMode('quick'));
+
+  // Quick Host actions
+  const copyRoomCode = () => copyText($('btn-copy-room-code').dataset.code || '', '已複製 6 位配對碼');
+  $('room-code-display').addEventListener('click', copyRoomCode);
+  $('btn-copy-room-code').addEventListener('click', copyRoomCode);
+  $('btn-copy-room-link').addEventListener('click', () => {
+    copyText($('btn-copy-room-link').dataset.roomUrl || '', '已複製一掃即連網址');
+  });
+  $('btn-share-room').addEventListener('click', async () => {
+    const url = $('btn-copy-room-link').dataset.roomUrl;
+    const code = $('btn-copy-room-code').dataset.code;
+    if (!url || !navigator.share) return;
+    try {
+      await navigator.share({ title: '輕傳直連邀請', text: `配對碼：${code}（點開即可端對端加密直傳）`, url });
+    } catch {}
+  });
+  $('btn-refresh-room').addEventListener('click', startQuickHost);
+
+  // Quick Join actions
+  const joinInput = $('join-code-input');
+  joinInput.addEventListener('input', () => {
+    const v = joinInput.value;
+    if (v.includes('#') || v.includes('://')) return;
+    const stripped = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const formatted = stripped.length > 3 ? `${stripped.slice(0, 3)}-${stripped.slice(3)}` : stripped;
+    if (joinInput.value !== formatted) {
+      joinInput.value = formatted;
+    }
+  });
+  joinInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitJoinInput();
+    }
+  });
+  $('btn-join-room').addEventListener('click', submitJoinInput);
+  $('btn-scan-quick-qr').addEventListener('click', () => startScanner('r'));
+  $('btn-cancel-join').addEventListener('click', () => {
+    resetPairingSession();
+    setPairError('');
+  });
+
+  // Offline mode tabs & actions
+  $('tab-send').addEventListener('click', () => setOfflineTab('send'));
+  $('tab-recv').addEventListener('click', () => setOfflineTab('recv'));
 
   bindDropzone('dropzone', 'file-input', addPreFiles);
   bindDropzone('live-dropzone', 'live-file-input', (files) => {
@@ -844,7 +1383,7 @@ function bindEvents() {
     const url = $('btn-copy-invite').dataset.inviteUrl;
     if (!url || !navigator.share) return;
     try {
-      await navigator.share({ title: '輕傳直連邀請', text: '點開連結產生確認碼即可區網直傳', url });
+      await navigator.share({ title: '輕傳離線直連邀請', text: '點開連結產生精簡確認碼即可區網直傳', url });
     } catch {}
   });
   $('btn-scan-answer').addEventListener('click', () => startScanner('a'));
@@ -876,6 +1415,7 @@ function bindEvents() {
   });
 
   window.addEventListener('pagehide', () => {
+    closeSignalHub();
     closePeer();
     for (const u of state.objectUrls) URL.revokeObjectURL(u);
   });
@@ -887,14 +1427,28 @@ function init() {
   }
   bindEvents();
 
-  const hashToken = extractSignalToken(window.location.hash, 'o');
-  if (hashToken) {
-    const inviteUrl = buildInviteUrl(hashToken);
+  const hash = window.location.hash || '';
+  const quickParsed = parseQuickLink(hash);
+  if (quickParsed && hash.includes('#r=')) {
     history.replaceState(null, '', window.location.pathname + window.location.search);
-    setTab('recv');
+    setQuickTab('join', { autoStart: false });
+    $('join-code-input').value = formatRoomCode(quickParsed.code);
+    startQuickJoin(quickParsed);
+    return;
+  }
+
+  const offlineToken = extractSignalToken(hash, 'o');
+  if (offlineToken) {
+    const inviteUrl = buildInviteUrl(offlineToken);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    setMode('offline');
+    setOfflineTab('recv');
     $('invite-input').value = inviteUrl;
     createAnswerFromRaw(inviteUrl);
+    return;
   }
+
+  startQuickHost();
 }
 
 init();

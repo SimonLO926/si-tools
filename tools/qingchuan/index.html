@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'self'">
-  <meta name="description" content="輕傳 QingChuan — 零伺服器、免安裝、端對端加密嘅區網／點對點直連快傳工具，支援手機與電腦瀏覽器互傳檔案與文字。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src wss://broker-cn.emqx.io:8084 wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884; object-src 'none'; base-uri 'self'">
+  <meta name="description" content="輕傳 QingChuan — 6 位英數短碼 / 一掃即連嘅端對端加密快傳工具，免裝 App、電腦免鏡頭，檔案與文字不經過任何伺服器。">
   <title>輕傳 QingChuan — si's tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Crect x='5' y='6' width='22' height='18' rx='4' fill='%23c8cac4'/%3E%3Crect x='8' y='9' width='16' height='12' rx='2' fill='%230e1417'/%3E%3Ccircle cx='23' cy='21.5' r='1.1' fill='%235ce0b8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
@@ -13,17 +13,17 @@
   <main>
     <nav class="topbar" aria-label="頁面導覽">
       <a class="back-link" href="../../">← si's tools</a>
-      <span class="unit-badge"><span class="dot" aria-hidden="true"></span><span>NO.02 // 零伺服器加密直連</span></span>
+      <span class="unit-badge"><span class="dot" aria-hidden="true"></span><span>NO.02 // 端對端加密直連</span></span>
     </nav>
 
     <header class="hero">
       <h1>輕傳<span class="en">QingChuan</span></h1>
-      <p class="lead">唔使架伺服器、唔使裝 App。打開網頁用 <strong>WebRTC 端對端加密（DTLS）</strong> 直接喺同 Wi-Fi 點對點互傳檔案同文字，資料全程唔經過 GitHub 或任何中繼站。</p>
+      <p class="lead">免架伺服器、免裝 App、電腦唔使鏡頭。用 <strong>6 位英數短碼</strong> 或 <strong>掃 1 次 QR Code</strong> 即可建立 <strong>WebRTC DTLS 加密直連</strong>，檔案同文字全程唔經過任何伺服器。</p>
       <div class="chips" aria-hidden="true">
-        <span class="chip">零伺服器</span>
+        <span class="chip">6 位英數短碼</span>
+        <span class="chip">一掃即連</span>
         <span class="chip">端對端加密</span>
-        <span class="chip">同 Wi-Fi 滿速</span>
-        <span class="chip">接收免安裝</span>
+        <span class="chip">檔案不經伺服器</span>
         <span class="chip">雙向互傳</span>
       </div>
     </header>
@@ -31,90 +31,157 @@
     <section class="card" aria-label="輕傳直連工作區">
       <!-- Pairing View -->
       <div id="view-pair">
-        <div class="tabs" role="tablist" aria-label="配對角色">
-          <button type="button" class="tab-btn is-active" id="tab-send" role="tab" aria-selected="true" aria-controls="pane-send">傳送 / 建立連線</button>
-          <button type="button" class="tab-btn" id="tab-recv" role="tab" aria-selected="false" aria-controls="pane-recv">接收 / 加入連線</button>
+        <!-- Quick Mode (Default: 6-char code + 1-scan QR via encrypted WSS signaling) -->
+        <div id="mode-quick">
+          <div class="tabs" role="tablist" aria-label="快速連線角色">
+            <button type="button" class="tab-btn is-active" id="tab-quick-host" role="tab" aria-selected="true" aria-controls="pane-quick-host">發起連線</button>
+            <button type="button" class="tab-btn" id="tab-quick-join" role="tab" aria-selected="false" aria-controls="pane-quick-join">加入連線</button>
+          </div>
+
+          <!-- Quick Host Pane -->
+          <div id="pane-quick-host" role="tabpanel" aria-labelledby="tab-quick-host">
+            <div class="quick-grid">
+              <div class="room-code-box">
+                <span class="field-label">6 位英數配對碼（已排除易混字元 0/O/1/I/L）</span>
+                <button type="button" class="room-code-value mono" id="room-code-display" title="點擊複製配對碼" aria-label="複製 6 位英數配對碼">--- ---</button>
+
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-copy-room-code">複製配對碼</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-room-link">複製連結</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-share-room" hidden>分享</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-room">換一組</button>
+                </div>
+
+                <div class="wait-pill" id="host-status-pill">
+                  <span class="dot" id="host-status-dot" aria-hidden="true"></span>
+                  <span id="host-status-text">正在連接配對節點…</span>
+                </div>
+              </div>
+
+              <div class="quick-qr-box">
+                <div class="qr-frame" id="quick-qr" role="img" aria-label="一掃即連 QR Code"></div>
+                <p class="qr-caption">手機掃 1 次即直連（電腦免鏡頭）</p>
+              </div>
+            </div>
+
+            <details class="prestage-box" id="prestage-details">
+              <summary>預選要自動送出嘅檔案或文字（選填，亦可連上後再傳）</summary>
+              <div class="dropzone dropzone-compact" id="dropzone" tabindex="0" role="button" aria-label="點擊選擇檔案或拖曳檔案到此處">
+                <input type="file" id="file-input" class="visually-hidden" multiple>
+                <p class="dropzone-title">點擊選檔，或把檔案拖到這裡</p>
+                <p class="dropzone-sub">建議 ≤ 100 MB（硬上限 200 MB）· 支援多檔 · 支援 Ctrl+V 貼上截圖</p>
+              </div>
+              <ul class="file-list" id="file-list" hidden></ul>
+
+              <div class="field">
+                <label for="pre-text-input" class="field-label">要一齊傳送嘅文字（選填）</label>
+                <textarea id="pre-text-input" class="field-textarea" placeholder="輸入連結、筆記或驗證碼，連上後會自動送出…"></textarea>
+              </div>
+            </details>
+          </div>
+
+          <!-- Quick Join Pane -->
+          <div id="pane-quick-join" role="tabpanel" aria-labelledby="tab-quick-join" hidden>
+            <div class="field join-field">
+              <label for="join-code-input" class="field-label">輸入對方畫面上嘅 6 位英數配對碼（或貼上連結）</label>
+              <input type="text" id="join-code-input" class="field-input join-code-input mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7M-9P2" aria-label="6 位英數配對碼或邀請連結">
+            </div>
+
+            <button type="button" class="btn btn-primary btn-full" id="btn-join-room">立即直連</button>
+            <button type="button" class="btn btn-secondary btn-full" id="btn-scan-quick-qr">開啟鏡頭掃描對方 QR Code</button>
+
+            <div class="join-status-row" id="join-status-pill" hidden>
+              <div class="wait-pill">
+                <span class="dot" id="join-status-dot" aria-hidden="true"></span>
+                <span id="join-status-text">正在連線…</span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cancel-join">取消</button>
+            </div>
+          </div>
+
+          <div class="mode-switch-bar">
+            <button type="button" class="link-btn" id="btn-switch-offline">無法連外網或需要純離線？切換「純離線手動配對」</button>
+          </div>
         </div>
 
-        <!-- Sender Pane -->
-        <div id="pane-send" role="tabpanel" aria-labelledby="tab-send">
-          <p class="step-note">先選好要傳嘅檔案或文字（亦可留空、連上後隨時雙向互傳），再撳下面產生邀請 QR Code。</p>
-
-          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="點擊選擇檔案或拖曳檔案到此處">
-            <input type="file" id="file-input" class="visually-hidden" multiple>
-            <p class="dropzone-title">點擊選檔，或把檔案拖到這裡</p>
-            <p class="dropzone-sub">建議 ≤ 100 MB（硬上限 200 MB）· 支援多檔 · 支援 Ctrl+V 貼上截圖</p>
-          </div>
-          <ul class="file-list" id="file-list" hidden></ul>
-
-          <div class="field">
-            <label for="pre-text-input" class="field-label">要一齊傳送嘅文字（選填）</label>
-            <textarea id="pre-text-input" class="field-textarea" placeholder="輸入連結、筆記或驗證碼，連上後會自動送出…"></textarea>
+        <!-- Pure Offline Fallback Mode (Zero external network) -->
+        <div id="mode-offline" hidden>
+          <div class="offline-banner">
+            <p><strong>純離線零外網模式：</strong>完全不連接任何外部配對節點；確認碼已升級為精簡二進位格式（約 120 字元 <code>a:c2...</code>），適合純內網互掃 QR 或貼上。</p>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-back-quick">← 返回 6 位短碼快速模式</button>
           </div>
 
-          <button type="button" class="btn btn-primary btn-full" id="btn-create-offer">產生邀請 QR Code</button>
+          <div class="tabs" role="tablist" aria-label="離線配對角色">
+            <button type="button" class="tab-btn is-active" id="tab-send" role="tab" aria-selected="true" aria-controls="pane-send">傳送 / 建立連線</button>
+            <button type="button" class="tab-btn" id="tab-recv" role="tab" aria-selected="false" aria-controls="pane-recv">接收 / 加入連線</button>
+          </div>
 
-          <!-- Step 1 & 2 Offer Stage -->
-          <div id="offer-stage" class="stage" hidden>
-            <h2 class="stage-title"><span class="stage-step">STEP 1</span>畀對方掃呢個邀請 QR Code</h2>
-            <p class="stage-desc">對方用手機相機掃碼（或開連結）就會自動產生「確認 QR Code」。</p>
+          <!-- Offline Sender Pane -->
+          <div id="pane-send" role="tabpanel" aria-labelledby="tab-send">
+            <p class="step-note">撳下面產生離線邀請 QR Code；若已喺快速模式預選檔案或文字，連上後會自動送出。</p>
+            <button type="button" class="btn btn-primary btn-full" id="btn-create-offer">產生離線邀請 QR Code</button>
 
-            <div class="qr-wrap">
-              <div class="qr-frame" id="offer-qr" role="img" aria-label="邀請 QR Code"></div>
-              <input type="text" id="invite-url-display" class="code-preview" readonly aria-label="邀請連結">
-            </div>
+            <div id="offer-stage" class="stage" hidden>
+              <h2 class="stage-title"><span class="stage-step">STEP 1</span>畀對方掃呢個邀請 QR Code</h2>
+              <p class="stage-desc">對方用手機相機掃碼（或開連結）就會自動產生精簡確認碼。</p>
 
-            <div class="btn-row">
-              <button type="button" class="btn btn-secondary" id="btn-copy-invite">複製邀請連結</button>
-              <button type="button" class="btn btn-secondary" id="btn-share-invite" hidden>分享</button>
-              <button type="button" class="btn btn-secondary" id="btn-reset-offer">重新產生</button>
-            </div>
+              <div class="qr-wrap">
+                <div class="qr-frame" id="offer-qr" role="img" aria-label="離線邀請 QR Code"></div>
+                <input type="text" id="invite-url-display" class="code-preview" readonly aria-label="離線邀請連結">
+              </div>
 
-            <div class="stage">
-              <h2 class="stage-title"><span class="stage-step">STEP 2</span>掃描對方嘅確認 QR Code（或貼上確認碼）</h2>
-              <p class="stage-desc">完成配對後 1 秒建立加密直連，之後兩邊可以無限次雙向傳檔。</p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary" id="btn-copy-invite">複製邀請連結</button>
+                <button type="button" class="btn btn-secondary" id="btn-share-invite" hidden>分享</button>
+                <button type="button" class="btn btn-secondary" id="btn-reset-offer">重新產生</button>
+              </div>
 
-              <button type="button" class="btn btn-primary btn-full" id="btn-scan-answer">開啟鏡頭掃描對方確認 QR</button>
+              <div class="stage">
+                <h2 class="stage-title"><span class="stage-step">STEP 2</span>掃描對方嘅確認 QR Code（或貼上確認碼）</h2>
+                <p class="stage-desc">完成配對後 1 秒建立加密直連，之後兩邊可以無限次雙向傳檔。</p>
 
-              <div class="input-row">
-                <input type="text" id="answer-input" class="field-input mono" autocomplete="off" spellcheck="false" placeholder="或者喺度貼上對方嘅 a:z1... 確認碼" aria-label="對方確認碼">
-                <button type="button" class="btn btn-secondary" id="btn-accept-answer">完成連線</button>
+                <button type="button" class="btn btn-primary btn-full" id="btn-scan-answer">開啟鏡頭掃描對方確認 QR</button>
+
+                <div class="input-row">
+                  <input type="text" id="answer-input" class="field-input mono" autocomplete="off" spellcheck="false" placeholder="或者喺度貼上對方嘅 a:c2... 或 a:z1... 確認碼" aria-label="對方確認碼">
+                  <button type="button" class="btn btn-secondary" id="btn-accept-answer">完成連線</button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Receiver Pane -->
-        <div id="pane-recv" role="tabpanel" aria-labelledby="tab-recv" hidden>
-          <p class="step-note">用手機相機掃傳送端嘅 QR Code 會自動跳入嚟產生確認碼；亦可以喺度開鏡頭掃碼或貼上邀請連結。</p>
+          <!-- Offline Receiver Pane -->
+          <div id="pane-recv" role="tabpanel" aria-labelledby="tab-recv" hidden>
+            <p class="step-note">掃描傳送端嘅離線 QR Code 或貼上邀請連結，會產生精簡確認碼（<code>a:c2...</code>，約 120 字元）。</p>
 
-          <button type="button" class="btn btn-primary btn-full" id="btn-scan-invite">開啟鏡頭掃描邀請 QR</button>
+            <button type="button" class="btn btn-primary btn-full" id="btn-scan-invite">開啟鏡頭掃描邀請 QR</button>
 
-          <div class="field">
-            <label for="invite-input" class="field-label">或者貼上邀請連結 / 邀請碼</label>
-            <div class="input-row">
-              <input type="text" id="invite-input" class="field-input mono" autocomplete="off" spellcheck="false" placeholder="https://...#o=z1... 或 o:z1..." aria-label="邀請連結或邀請碼">
-              <button type="button" class="btn btn-secondary" id="btn-create-answer">產生確認碼</button>
-            </div>
-          </div>
-
-          <div id="answer-stage" class="stage" hidden>
-            <h2 class="stage-title"><span class="stage-step">STEP 2</span>畀傳送端掃呢個確認 QR Code</h2>
-            <p class="stage-desc">對方掃碼或貼上確認碼之後，畫面會自動切換去互傳介面。</p>
-
-            <div class="qr-wrap">
-              <div class="qr-frame" id="answer-qr" role="img" aria-label="確認 QR Code"></div>
-              <input type="text" id="answer-code-display" class="code-preview" readonly aria-label="確認碼">
+            <div class="field">
+              <label for="invite-input" class="field-label">或者貼上邀請連結 / 邀請碼</label>
+              <div class="input-row">
+                <input type="text" id="invite-input" class="field-input mono" autocomplete="off" spellcheck="false" placeholder="https://...#o=c2... 或 o:z1..." aria-label="邀請連結或邀請碼">
+                <button type="button" class="btn btn-secondary" id="btn-create-answer">產生確認碼</button>
+              </div>
             </div>
 
-            <div class="btn-row">
-              <button type="button" class="btn btn-primary" id="btn-copy-answer">複製確認碼</button>
-              <button type="button" class="btn btn-secondary" id="btn-reset-answer">重新配對</button>
-            </div>
+            <div id="answer-stage" class="stage" hidden>
+              <h2 class="stage-title"><span class="stage-step">STEP 2</span>畀傳送端掃呢個確認 QR Code</h2>
+              <p class="stage-desc">對方掃碼或貼上確認碼之後，畫面會自動切換去互傳介面。</p>
 
-            <div class="wait-pill" id="answer-wait">
-              <span class="dot" aria-hidden="true"></span>
-              <span id="answer-wait-text">等待傳送端掃描或貼上確認碼…</span>
+              <div class="qr-wrap">
+                <div class="qr-frame" id="answer-qr" role="img" aria-label="離線確認 QR Code"></div>
+                <input type="text" id="answer-code-display" class="code-preview" readonly aria-label="離線確認碼">
+              </div>
+
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" id="btn-copy-answer">複製確認碼</button>
+                <button type="button" class="btn btn-secondary" id="btn-reset-answer">重新配對</button>
+              </div>
+
+              <div class="wait-pill" id="answer-wait">
+                <span class="dot" aria-hidden="true"></span>
+                <span id="answer-wait-text">等待傳送端掃描或貼上確認碼…</span>
+              </div>
             </div>
           </div>
         </div>
@@ -130,7 +197,7 @@
             <div class="scanner-reticle" aria-hidden="true"></div>
             <canvas id="scanner-canvas" hidden></canvas>
           </div>
-          <p class="scanner-hint">若鏡頭無法開啟或拒絕權限，請直接複製貼上文字碼配對。</p>
+          <p class="scanner-hint">若鏡頭無法開啟或拒絕權限，請改用 6 位英數配對碼或複製貼上文字碼。</p>
         </div>
 
         <p id="pair-error" class="inline-error" role="alert" hidden></p>
@@ -143,6 +210,7 @@
             <span class="dot" aria-hidden="true"></span>
             <span>已建立加密直連</span>
             <span class="conn-badge" id="conn-badge">點對點直連</span>
+            <span class="safety-badge mono" id="safety-badge" hidden title="兩台裝置顯示相同 4 位安全碼，代表 DTLS 加密指紋一致、無中間人攔截">安全碼 ----</span>
           </div>
           <button type="button" class="btn btn-danger btn-sm" id="btn-disconnect">斷開連線</button>
         </div>
@@ -193,7 +261,7 @@
     </details>
 
     <footer>
-      <p>本頁零後端、零追蹤、零外部 CDN（內建離線 QR 產生器與解碼器）。所有檔案與文字均透過 WebRTC DTLS 端對端加密直接喺裝置之間傳輸。</p>
+      <p>快速配對僅喺約 1 秒握手期間透過免費公共 WSS 節點傳遞 AES-256-GCM 密文信令，WebRTC DTLS 直連建立後即刻斷開；亦內建完全不連外網嘅純離線模式。所有檔案與文字全程點對端直傳，唔會經過任何伺服器。</p>
     </footer>
   </main>
 
