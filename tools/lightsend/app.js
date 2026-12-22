@@ -614,7 +614,7 @@ async function startQuickHost() {
 
         try {
           const pc = createPeerConnection();
-          const dc = pc.createDataChannel('qingchuan', { ordered: true });
+          const dc = pc.createDataChannel('lightsend', { ordered: true });
           attachDataChannel(dc);
 
           const offer = await pc.createOffer();
@@ -841,7 +841,7 @@ async function handleCreateOffer() {
       throw new Error('此瀏覽器不支援 WebRTC，請改用新版 Chrome / Safari / Firefox。');
     }
     const pc = createPeerConnection();
-    const dc = pc.createDataChannel('qingchuan', { ordered: true });
+    const dc = pc.createDataChannel('lightsend', { ordered: true });
     attachDataChannel(dc);
 
     const offer = await pc.createOffer();
@@ -1309,7 +1309,7 @@ function bindEvents() {
     const code = $('btn-copy-room-code').dataset.code;
     if (!url || !navigator.share) return;
     try {
-      await navigator.share({ title: '輕傳直連邀請', text: `配對碼：${code}（點開即可端對端加密直傳）`, url });
+      await navigator.share({ title: '輕傳 LightSend 直連邀請', text: `配對碼：${code}（點開即可端對端加密直傳）`, url });
     } catch {}
   });
   $('btn-refresh-room').addEventListener('click', startQuickHost);
@@ -1383,7 +1383,7 @@ function bindEvents() {
     const url = $('btn-copy-invite').dataset.inviteUrl;
     if (!url || !navigator.share) return;
     try {
-      await navigator.share({ title: '輕傳離線直連邀請', text: '點開連結產生精簡確認碼即可區網直傳', url });
+      await navigator.share({ title: '輕傳 LightSend 離線直連邀請', text: '點開連結產生精簡確認碼即可區網直傳', url });
     } catch {}
   });
   $('btn-scan-answer').addEventListener('click', () => startScanner('a'));

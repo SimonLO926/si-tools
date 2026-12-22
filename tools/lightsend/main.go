@@ -64,7 +64,7 @@ func main() {
 
 	go func() {
 		fmt.Println("========================================")
-		fmt.Println("  輕傳 (QingChuan) 已啟動")
+		fmt.Println("  輕傳 (LightSend) 已啟動")
 		fmt.Printf("  本機存取: %s\n", localURL)
 		for _, ip := range server.DetectLANIPv4() {
 			fmt.Printf("  區網存取: http://%s:%s\n", ip, cfg.Port)

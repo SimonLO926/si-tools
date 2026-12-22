@@ -139,13 +139,13 @@ test('encodeSignal / decodeSignal supports p1 uncompressed fallback', async () =
 test('extractSignalToken parses c2/z1/p1 URLs, prefixed codes, bare tokens, and rejects invalid inputs', () => {
   const sampleZ1 = 'z1.abcDEF_123-456';
   const sampleC2 = 'c2.xyzABC_789-012';
-  assert.equal(extractSignalToken(`https://simonlo926.github.io/si-tools/tools/qingchuan/#o=${sampleZ1}`, 'o'), sampleZ1);
-  assert.equal(extractSignalToken(`https://simonlo926.github.io/si-tools/tools/qingchuan/#o=${sampleZ1}`, 'a'), null);
+  assert.equal(extractSignalToken(`https://simonlo926.github.io/si-tools/tools/lightsend/#o=${sampleZ1}`, 'o'), sampleZ1);
+  assert.equal(extractSignalToken(`https://simonlo926.github.io/si-tools/tools/lightsend/#o=${sampleZ1}`, 'a'), null);
   assert.equal(extractSignalToken(`a:${sampleC2}`, 'a'), sampleC2);
   assert.equal(extractSignalToken(`a: ${sampleC2}`, 'a'), sampleC2);
   assert.equal(extractSignalToken(`a:${sampleC2}`, 'o'), null);
   assert.equal(extractSignalToken(`  ${sampleC2}  `, 'a'), sampleC2);
-  assert.equal(extractSignalToken(`https://simonlo926.github.io/si-tools/tools/qingchuan/#a=${sampleC2}`, 'a'), sampleC2);
+  assert.equal(extractSignalToken(`https://simonlo926.github.io/si-tools/tools/lightsend/#a=${sampleC2}`, 'a'), sampleC2);
   assert.equal(extractSignalToken('not-a-valid-token', 'o'), null);
   assert.equal(extractSignalToken('', 'o'), null);
 });

@@ -42,11 +42,11 @@ test('room code alphabet excludes confusing characters and generator produces va
 test('parseQuickLink parses #r=code.secret, #r=code, and bare 6-char codes', () => {
   const sec = 'AbCdEfGhIjKlMnOpQrStUv';
   assert.deepEqual(
-    parseQuickLink(`https://simonlo926.github.io/si-tools/tools/qingchuan/#r=K7M9P2.${sec}`),
+    parseQuickLink(`https://simonlo926.github.io/si-tools/tools/lightsend/#r=K7M9P2.${sec}`),
     { code: 'K7M9P2', secret: sec },
   );
   assert.deepEqual(
-    parseQuickLink('https://simonlo926.github.io/si-tools/tools/qingchuan/#r=k7m-9p2'),
+    parseQuickLink('https://simonlo926.github.io/si-tools/tools/lightsend/#r=k7m-9p2'),
     { code: 'K7M9P2', secret: '' },
   );
   assert.deepEqual(parseQuickLink(' k7m-9p2 '), { code: 'K7M9P2', secret: '' });
