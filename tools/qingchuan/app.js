@@ -3,7 +3,7 @@ import {
   decodeSignal,
   extractSignalToken,
   computeSafetyCode,
-} from './p2p-codec.mjs';
+} from './p2p-codec.mjs?v=20261222';
 import {
   generateRoomCode,
   normalizeRoomCode,
@@ -15,7 +15,7 @@ import {
   deriveCodeChannel,
   deriveCodeChannels,
   MultiBrokerHub,
-} from './signal-hub.mjs';
+} from './signal-hub.mjs?v=20261222';
 
 const STUN_SERVERS = [
   'stun:stun.qq.com:3478',
@@ -491,7 +491,7 @@ function attachDataChannel(dc) {
   });
 }
 
-function returnToPairing() {
+function returnToPairing(opts = {}) {
   resetPairingSession();
   $('view-connected').hidden = true;
   $('view-pair').hidden = false;
@@ -509,7 +509,7 @@ function returnToPairing() {
   $('feed-empty').hidden = false;
   setPairError('');
 
-  if (state.mode === 'quick' && state.quickTab === 'host') {
+  if (opts.autoStart !== false && state.mode === 'quick' && state.quickTab === 'host') {
     startQuickHost();
   }
 }
@@ -1414,11 +1414,43 @@ function bindEvents() {
     enqueueSendText(val);
   });
 
+  window.addEventListener('hashchange', () => {
+    handleLocationHash();
+  });
+
   window.addEventListener('pagehide', () => {
     closeSignalHub();
     closePeer();
     for (const u of state.objectUrls) URL.revokeObjectURL(u);
   });
+}
+
+function handleLocationHash() {
+  const hash = window.location.hash || '';
+  const quickParsed = parseQuickLink(hash);
+  if (quickParsed && hash.includes('#r=')) {
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (state.connected) returnToPairing({ autoStart: false });
+    setQuickTab('join', { autoStart: false });
+    if (state.mode !== 'quick') setMode('quick');
+    $('join-code-input').value = formatRoomCode(quickParsed.code);
+    startQuickJoin(quickParsed);
+    return true;
+  }
+
+  const offlineToken = extractSignalToken(hash, 'o');
+  if (offlineToken) {
+    const inviteUrl = buildInviteUrl(offlineToken);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (state.connected) returnToPairing({ autoStart: false });
+    setMode('offline');
+    setOfflineTab('recv');
+    $('invite-input').value = inviteUrl;
+    createAnswerFromRaw(inviteUrl);
+    return true;
+  }
+
+  return false;
 }
 
 function init() {
@@ -1427,28 +1459,9 @@ function init() {
   }
   bindEvents();
 
-  const hash = window.location.hash || '';
-  const quickParsed = parseQuickLink(hash);
-  if (quickParsed && hash.includes('#r=')) {
-    history.replaceState(null, '', window.location.pathname + window.location.search);
-    setQuickTab('join', { autoStart: false });
-    $('join-code-input').value = formatRoomCode(quickParsed.code);
-    startQuickJoin(quickParsed);
-    return;
+  if (!handleLocationHash()) {
+    startQuickHost();
   }
-
-  const offlineToken = extractSignalToken(hash, 'o');
-  if (offlineToken) {
-    const inviteUrl = buildInviteUrl(offlineToken);
-    history.replaceState(null, '', window.location.pathname + window.location.search);
-    setMode('offline');
-    setOfflineTab('recv');
-    $('invite-input').value = inviteUrl;
-    createAnswerFromRaw(inviteUrl);
-    return;
-  }
-
-  startQuickHost();
 }
 
 init();
